@@ -93,10 +93,12 @@ export default class NeroArgosSplit extends Extension {
     }
 
     // Put every moved button back into the main panel box it came from, at its old
-    // place (lowest first, so each index means what it meant before the move).
+    // place. Each index was read right before its own removal, after the earlier
+    // buttons had already left, so undo the moves last-first (the Map keeps the
+    // removal order): then every index means what it meant when it was read.
     _restore() {
         this._forgetBox();
-        const moved = [...this._moved].sort((a, b) => a[1][2] - b[1][2]);
+        const moved = [...this._moved].reverse();
         for (const [container, [parent, id, index]] of moved) {
             container.disconnect(id);
             container.get_parent()?.remove_child(container);

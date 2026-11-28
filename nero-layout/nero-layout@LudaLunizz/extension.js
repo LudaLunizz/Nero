@@ -309,11 +309,14 @@ export default class NeroLayout extends Extension {
             if (!actor)
                 return;
             const id = hooks.connect(actor, 'first-frame', () => {
-                hooks.disconnect(actor, id);
+                hooks.disconnectObject(actor);
                 this._watchGone(w);
                 // after keep-onscreen's fit, and once the title has settled
                 this._later(400, () => this._claim(w));
             });
+            // closed before it ever drew: drop the hooks now, not at restore end
+            // (that would hold the dead actor and disconnect from a disposed object)
+            hooks.connect(actor, 'destroy', () => hooks.disconnectObject(actor));
         });
         if (this._settings.get_boolean('launch-apps'))
             this._later(this._settings.get_uint('launch-delay') * 1000, () => this._launchMissing(run));

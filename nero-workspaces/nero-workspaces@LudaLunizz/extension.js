@@ -213,7 +213,9 @@ export default class NeroWorkspaces extends Extension {
     }
 
     _doEffects(effects) {
-        const time = global.get_current_time();
+        // 0 outside an event (effects from a later): Mutter warns on a 0 timestamp
+        // and focus-stealing prevention may refuse it, so ask the server instead
+        const time = global.get_current_time() || global.display.get_current_time_roundtrip();
         for (const e of effects) {
             const w = e.id !== undefined ? this._wins.get(e.id) : null;
             switch (e.do) {
@@ -431,15 +433,25 @@ export default class NeroWorkspaces extends Extension {
         const anim = Main.wm._workspaceAnimation;
         if (!anim)
             return;
-        this._origAnimateSwitch = anim.animateSwitch;
-        anim.animateSwitch = (_from, _to, _direction, onComplete) => onComplete();
+        // another extension may have put its own animateSwitch on the instance:
+        // remember that one, not only the prototype method
+        this._origAnimateSwitch = Object.prototype.hasOwnProperty.call(anim, 'animateSwitch')
+            ? {own: anim.animateSwitch} : {own: null};
+        this._noAnimateSwitch = (_from, _to, _direction, onComplete) => onComplete();
+        anim.animateSwitch = this._noAnimateSwitch;
     }
 
     _unpatchAnimation() {
         const anim = Main.wm._workspaceAnimation;
-        if (anim && this._origAnimateSwitch)
-            delete anim.animateSwitch;
+        // only undo our own patch: one put on top of ours later stays
+        if (anim && this._origAnimateSwitch && anim.animateSwitch === this._noAnimateSwitch) {
+            if (this._origAnimateSwitch.own)
+                anim.animateSwitch = this._origAnimateSwitch.own;
+            else
+                delete anim.animateSwitch;
+        }
         this._origAnimateSwitch = null;
+        this._noAnimateSwitch = null;
     }
 
     // ---- touchpad --------------------------------------------------------------
@@ -622,6 +634,10 @@ export default class NeroWorkspaces extends Extension {
     _giveBackDtpScroll() {
         const saved = this._settings.get_string('saved-dtp-scroll');
         const s = saved ? this._dtpSettings() : null;
+        // Dash to Panel unreadable (switched off before us): keep the saved
+        // value, so the next run can still give it back
+        if (saved && !s)
+            return;
         if (s && s.get_string('scroll-panel-action') === 'NOTHING')
             s.set_string('scroll-panel-action', saved);
         this._settings.set_string('saved-dtp-scroll', '');
