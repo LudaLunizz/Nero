@@ -52,6 +52,17 @@ fn read(path: impl AsRef<Path>) -> Option<String> {
 }
 
 /// Two whole numbers from a state file, or None (anything else is ignored).
+/// Write a state file in one step: the panel runs every second and two runs can
+/// overlap, so a reader must never see a half-written file (it would read as no
+/// previous sample and show 0 for a beat). The temp name holds the pid, so two
+/// writers do not share one temp file either.
+fn write_atomic(path: &Path, text: &str) {
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    if fs::write(&tmp, text).is_err() || fs::rename(&tmp, path).is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+}
+
 fn read_numbers(path: &Path, n: usize) -> Option<Vec<i64>> {
     let text = read(path)?;
     let v: Vec<i64> = text
@@ -130,7 +141,7 @@ fn panel(dir: &Path) {
         Some(p) => sm::net_rates(now_ns - p[0], rx - p[1], tx - p[2]),
         None => ("0".into(), "0".into()),
     };
-    let _ = fs::write(&net_path, format!("{now_ns} {rx} {tx}\n"));
+    write_atomic(&net_path, &format!("{now_ns} {rx} {tx}\n"));
 
     let ram = read("/proc/meminfo").map_or(0, |t| sm::ram_pct(&t));
 
@@ -142,7 +153,7 @@ fn panel(dir: &Path) {
         _ => 0,
     };
     if let Some((total, idle)) = cpu_now {
-        let _ = fs::write(&cpu_path, format!("{total} {idle}\n"));
+        write_atomic(&cpu_path, &format!("{total} {idle}\n"));
     }
 
     let (gpu_temp, gpu_use) = gpu();
@@ -262,10 +273,7 @@ fn fetch_into(out: &Path) {
         Err(Fail::NoLogin) => "nologin - - - - -".to_string(),
         Err(Fail::Err(name)) => format!("err:{name} {prev}"),
     };
-    let tmp = out.with_extension("tmp");
-    if fs::write(&tmp, format!("{line}\n")).is_ok() {
-        let _ = fs::rename(&tmp, out);
-    }
+    write_atomic(out, &format!("{line}\n"));
 }
 
 fn fetch() -> Result<String, Fail> {
@@ -336,4 +344,27 @@ fn fetch() -> Result<String, Fail> {
         return Err(Fail::Err(format!("HTTP{code}")));
     }
     sm::usage_from_response(body, now().0).map_err(Fail::Err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn state_files_are_replaced_whole_and_leave_no_temp() {
+        let dir = std::env::temp_dir().join(format!("nero-sysmon-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let net = dir.join("net");
+        write_atomic(&net, "1 2 3\n");
+        write_atomic(&net, "4 5 6\n");
+        assert_eq!(read_numbers(&net, 3), Some(vec![4, 5, 6]));
+        let left: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, vec![std::ffi::OsString::from("net")]);
+        // an unwritable target leaves no temp file behind
+        write_atomic(&dir.join("gone/net"), "x");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

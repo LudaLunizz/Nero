@@ -268,13 +268,17 @@ pub fn usage_from_response(body: &str, now: i64) -> Result<String, String> {
 // ---- the numbers from /proc and /sys ---------------------------------------------
 
 /// Total bytes received and sent by the real network interfaces. Virtual and VPN
-/// interfaces are skipped: VPN traffic also passes through the real one.
+/// interfaces are skipped: VPN traffic also passes through the real one. So are
+/// bridges, bonds, teams and VLANs (`enp3s0.10`): their bytes are the bytes of
+/// the member interfaces, counted once already.
 pub fn parse_net_dev(text: &str) -> (i64, i64) {
-    const SKIP: [&str; 16] = [
+    const SKIP: [&str; 18] = [
         "lo",
         "docker",
         "veth",
-        "br-",
+        "br",
+        "bond",
+        "team",
         "virbr",
         "vnet",
         "tun",
@@ -294,7 +298,7 @@ pub fn parse_net_dev(text: &str) -> (i64, i64) {
         let Some((name, rest)) = line.split_once(':') else {
             continue;
         };
-        if SKIP.iter().any(|p| name.starts_with(p)) {
+        if SKIP.iter().any(|p| name.starts_with(p)) || name.contains('.') {
             continue;
         }
         let f: Vec<&str> = rest.split_whitespace().collect();
@@ -674,6 +678,9 @@ mod tests {
         let t = "Inter-|   Receive                                                |  Transmit\n face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n    lo: 1000 1 0 0 0 0 0 0 1000 1 0 0 0 0 0 0\n  eth0: 5000 10 0 0 0 0 0 0 7000 9 0 0 0 0 0 0\ndocker0: 9 9 0 0 0 0 0 0 9 9 0 0 0 0 0 0\nenp3s0:300 1 0 0 0 0 0 0 400 1 0 0 0 0 0 0\n   wg0: 1 1 0 0 0 0 0 0 1 1 0 0 0 0 0 0\n";
         assert_eq!(parse_net_dev(t), (5300, 7400));
         assert_eq!(parse_net_dev(""), (0, 0));
+        // a bridge, a bond and a VLAN carry the bytes of their members: once only
+        let t = "h1\nh2\n  eth0: 5000 1 0 0 0 0 0 0 7000 1 0 0 0 0 0 0\n   br0: 5000 1 0 0 0 0 0 0 7000 1 0 0 0 0 0 0\n bond0: 5000 1 0 0 0 0 0 0 7000 1 0 0 0 0 0 0\neth0.10: 50 1 0 0 0 0 0 0 70 1 0 0 0 0 0 0\n";
+        assert_eq!(parse_net_dev(t), (5000, 7000));
     }
 
     #[test]
