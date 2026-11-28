@@ -272,8 +272,23 @@ pub fn usage_from_response(body: &str, now: i64) -> Result<String, String> {
 /// bridges, bonds, teams and VLANs (`enp3s0.10`): their bytes are the bytes of
 /// the member interfaces, counted once already.
 pub fn parse_net_dev(text: &str) -> (i64, i64) {
-    const SKIP: [&str; 18] = [
+    const SKIP: [&str; 31] = [
         "lo",
+        // bridges by other names (Proxmox, LXD/LXC, Incus, Podman, CNI,
+        // VMware, VirtualBox host-only), macvlan/macvtap, VLANs named vlanN
+        "vmbr",
+        "lxdbr",
+        "lxcbr",
+        "incusbr",
+        "podman",
+        "cni",
+        "flannel",
+        "vmnet",
+        "vboxnet",
+        "macvtap",
+        "macvlan",
+        "vlan",
+        "kube",
         "docker",
         "veth",
         "br",
@@ -379,16 +394,19 @@ pub fn ram_bar(pct: i64) -> &'static str {
 }
 
 /// A "temp, use" pair from `nvidia-smi --format=csv,noheader,nounits`.
-/// Only the first GPU is shown; anything that is not a number (an error text when
-/// the driver is not loaded) gives None.
+/// Only the first GPU is shown. A field that is not a number (`[N/A]` or
+/// `[Not Supported]` for the use on some cards) shows as "-", the other one
+/// still shows; neither a number (an error text when the driver is not
+/// loaded) gives None.
 pub fn parse_nvidia(text: &str) -> Option<(String, String)> {
-    let mut f = text
-        .lines()
-        .next()?
-        .split([',', ' '])
-        .filter(|s| !s.is_empty());
-    let (t, u) = (f.next()?, f.next()?);
-    Some((number(t)?, number(u)?))
+    let mut f = text.lines().next()?.split(',');
+    let t = f.next().and_then(number);
+    let u = f.next().and_then(number);
+    if t.is_none() && u.is_none() {
+        return None;
+    }
+    let dash = || "-".to_string();
+    Some((t.unwrap_or_else(dash), u.unwrap_or_else(dash)))
 }
 
 /// A whole number as text (it goes into Pango markup), or None.
@@ -681,6 +699,9 @@ mod tests {
         // a bridge, a bond and a VLAN carry the bytes of their members: once only
         let t = "h1\nh2\n  eth0: 5000 1 0 0 0 0 0 0 7000 1 0 0 0 0 0 0\n   br0: 5000 1 0 0 0 0 0 0 7000 1 0 0 0 0 0 0\n bond0: 5000 1 0 0 0 0 0 0 7000 1 0 0 0 0 0 0\neth0.10: 50 1 0 0 0 0 0 0 70 1 0 0 0 0 0 0\n";
         assert_eq!(parse_net_dev(t), (5000, 7000));
+        // bridges and VLANs by other names too
+        let t = "h1\nh2\n  eth0: 5000 1 0 0 0 0 0 0 7000 1 0 0 0 0 0 0\n vmbr0: 5000 1 0 0 0 0 0 0 7000 1 0 0 0 0 0 0\nlxdbr0: 5 1 0 0 0 0 0 0 7 1 0 0 0 0 0 0\npodman0: 5 1 0 0 0 0 0 0 7 1 0 0 0 0 0 0\n vlan10: 5 1 0 0 0 0 0 0 7 1 0 0 0 0 0 0\nvboxnet0: 5 1 0 0 0 0 0 0 7 1 0 0 0 0 0 0\n";
+        assert_eq!(parse_net_dev(t), (5000, 7000));
     }
 
     #[test]
@@ -724,6 +745,13 @@ mod tests {
     fn gpu_and_temps() {
         assert_eq!(parse_nvidia("45, 12\n"), Some(("45".into(), "12".into())));
         assert_eq!(parse_nvidia(""), None);
+        // a card that does not report its use: the temperature still shows
+        assert_eq!(parse_nvidia("45, [N/A]\n"), Some(("45".into(), "-".into())));
+        assert_eq!(
+            parse_nvidia("45, [Not Supported]\n"),
+            Some(("45".into(), "-".into()))
+        );
+        assert_eq!(parse_nvidia("[N/A], [N/A]\n"), None);
         // driver not loaded: the error text is not a temperature
         assert_eq!(
             parse_nvidia("NVIDIA-SMI has failed because it couldn't communicate\n"),

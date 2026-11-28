@@ -177,8 +177,13 @@ pub fn init(saved: Option<&str>, config: Config) -> Model {
                     .filter(|f| f.fract() == 0.0 && f.abs() < 1e15)
                     .map(|f| f as i64)
             });
+            // a workspace past the configured count is the last one, as
+            // current_of reads it: kept higher, a later bigger count would
+            // jump the monitor to that old (empty) workspace
             if let Some(n) = n.filter(|n| (0..MAX_COUNT).contains(n)) {
-                model.current.insert(c.clone(), n);
+                model
+                    .current
+                    .insert(c.clone(), n.min(model.config.count() - 1));
             }
         }
     }
@@ -378,7 +383,8 @@ pub fn set_config(mut model: Model, facts: &Facts, config: Config) -> Step {
         *vw = (*vw).min(count - 1);
     }
     for cur in model.current.values_mut() {
-        *cur = (*cur).min(count - 1);
+        // read as current_of read it under the old count first
+        *cur = (*cur).clamp(0, old - 1).min(count - 1);
     }
     let mut out = reconcile(model, facts);
     out.effects.push(Effect::NumWorkspaces { n: count + 1 });
@@ -491,6 +497,10 @@ pub fn key(model: Model, facts: &Facts, binding: &str, monitor: i64, window: Opt
     let (Some(&action), Some(&target)) = (parts.first(), parts.get(3)) else {
         return step(model, vec![]);
     };
+    // no monitor: switch() would do nothing, so a move must not change the model
+    if monitor < 0 {
+        return step(model, vec![]);
+    }
     let cur = current_of(&model, facts, monitor);
     let count = model.config.count();
     let wrap = model.config.wrap;
@@ -903,6 +913,35 @@ mod tests {
             entered_monitor(out.model, &f, 1).effects,
             vec![Effect::PlaceLater { id: 1 }]
         );
+    }
+
+    #[test]
+    fn saved_workspace_past_the_count_is_the_last_one() {
+        // saved with 8 workspaces, now 4: the monitor is on the last one
+        let m = init(
+            Some(r#"{"version":1,"current":{"DP-1":6}}"#),
+            Config::default(),
+        );
+        assert_eq!(m.config.count(), 4);
+        assert_eq!(m.current["DP-1"], 3);
+        // a bigger count later keeps it there: no jump to the old workspace 6
+        let f = facts(vec![fact(1, 0, 0)]);
+        let mut m = track(m, &f, 1, false).model;
+        assert_eq!(m.vw[&1], 3);
+        let mut config = m.config.clone();
+        config.count = 8;
+        m = set_config(m, &f, config).model;
+        assert_eq!(m.current["DP-1"], 3);
+        assert_eq!(m.vw[&1], 3);
+    }
+
+    #[test]
+    fn move_key_without_a_monitor_changes_nothing() {
+        let f = facts(vec![fact(1, 0, 0)]);
+        let m = tracked(&f);
+        let out = key(m.clone(), &f, "move-to-workspace-3", -1, Some(1));
+        assert_eq!(out.model, m);
+        assert!(out.effects.is_empty());
     }
 
     #[test]
