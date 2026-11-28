@@ -271,6 +271,29 @@ fn line_groups() {
 }
 
 #[test]
+fn toggle_chain_without_real_pieces_changes_nothing() {
+    let mut t = l1();
+    let before = t.clone();
+    let seg = |prev: Vec<usize>, next: Vec<usize>| Segment {
+        prev,
+        next,
+        from: 0.0,
+        to: 1.0,
+    };
+    let mut chain = Chain {
+        vertical: false,
+        c: 0.5,
+        from: 0.0,
+        to: 1.0,
+        segments: vec![],
+    };
+    assert_eq!(toggle_chain(&mut t, &chain), Toggle::Single);
+    chain.segments = vec![seg(vec![0], vec![]), seg(vec![], vec![1])];
+    assert_eq!(toggle_chain(&mut t, &chain), Toggle::Single);
+    assert_eq!(t, before);
+}
+
+#[test]
 fn fit_keep_onscreen() {
     let wa = r(0.0, 32.0, 1024.0, 568.0);
     assert_eq!(

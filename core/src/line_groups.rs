@@ -267,6 +267,20 @@ pub enum Toggle {
 /// Toggle the chain: attached -> one group per piece; else -> one group for
 /// all. Changes the tiles' groups.
 pub fn toggle_chain(tiles: &mut [Tile], chain: &Chain) -> Toggle {
+    // a piece needs a tile on each side of the line; one-sided or empty
+    // pieces (only possible from a hand-built chain) join nothing
+    let chain = &Chain {
+        segments: chain
+            .segments
+            .iter()
+            .filter(|s| !s.prev.is_empty() && !s.next.is_empty())
+            .cloned()
+            .collect(),
+        ..chain.clone()
+    };
+    if chain.segments.is_empty() {
+        return Toggle::Single;
+    }
     let members = chain_tiles(chain);
     let mut old: Vec<f64> = Vec::new();
     for s in &chain.segments {
