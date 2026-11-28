@@ -189,13 +189,21 @@ fn glob(parent: &str, prefix: &str) -> Vec<PathBuf> {
 }
 
 fn cpu_temp() -> Option<i64> {
+    // the CPU's own sensor first; the ACPI zone (acpitz) only when there is none,
+    // after x86_pkg_temp, even when its hwmon comes first
+    let mut acpi = None;
     for h in glob("/sys/class/hwmon", "hwmon") {
         let name = read(h.join("name")).unwrap_or_default();
-        if sm::is_cpu_hwmon(&name)
-            && let Some(t) = read(h.join("temp1_input")).and_then(|t| sm::milli_to_deg(&t))
-        {
+        let Some(rank) = sm::cpu_hwmon_rank(&name) else {
+            continue;
+        };
+        let Some(t) = read(h.join("temp1_input")).and_then(|t| sm::milli_to_deg(&t)) else {
+            continue;
+        };
+        if rank == 0 {
             return Some(t);
         }
+        acpi = acpi.or(Some(t));
     }
     for z in glob("/sys/class/thermal", "thermal_zone") {
         if read(z.join("type")).is_some_and(|t| t.trim() == "x86_pkg_temp")
@@ -204,7 +212,7 @@ fn cpu_temp() -> Option<i64> {
             return Some(t);
         }
     }
-    None
+    acpi
 }
 
 fn on_path(program: &str) -> bool {
@@ -215,8 +223,10 @@ fn on_path(program: &str) -> bool {
 /// GPU temperature and use: NVIDIA through nvidia-smi, else AMD through sysfs.
 fn gpu() -> (String, String) {
     let dash = || ("-".to_string(), "-".to_string());
-    if on_path("nvidia-smi") {
-        return Command::new("nvidia-smi")
+    // an nvidia-smi that fails (driver not loaded, card on nouveau) falls
+    // through to the AMD cards
+    if on_path("nvidia-smi")
+        && let Some(v) = Command::new("nvidia-smi")
             .args([
                 "--query-gpu=temperature.gpu,utilization.gpu",
                 "--format=csv,noheader,nounits",
@@ -226,7 +236,8 @@ fn gpu() -> (String, String) {
             .ok()
             .filter(|o| o.status.success())
             .and_then(|o| sm::parse_nvidia(&String::from_utf8_lossy(&o.stdout)))
-            .unwrap_or_else(dash);
+    {
+        return v;
     }
     for card in glob("/sys/class/drm", "card") {
         let d = card.join("device");

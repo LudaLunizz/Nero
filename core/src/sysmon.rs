@@ -425,10 +425,18 @@ pub fn argos_bash(exe: &str) -> String {
 
 /// Hardware monitor names that carry the CPU's temperature.
 pub fn is_cpu_hwmon(name: &str) -> bool {
-    matches!(
-        name.trim(),
-        "coretemp" | "k10temp" | "zenpower" | "cpu_thermal" | "acpitz"
-    )
+    cpu_hwmon_rank(name).is_some()
+}
+
+/// How good a hardware monitor is for the CPU temperature: 0 = the CPU's own
+/// sensor, 1 = `acpitz` (a board / ACPI zone, often near a fixed value; on
+/// most Intel laptops it is hwmon0, before `coretemp`), None = not the CPU.
+pub fn cpu_hwmon_rank(name: &str) -> Option<u8> {
+    match name.trim() {
+        "coretemp" | "k10temp" | "zenpower" | "cpu_thermal" => Some(0),
+        "acpitz" => Some(1),
+        _ => None,
+    }
 }
 
 /// Millidegrees from a sysfs file to whole degrees.
@@ -771,6 +779,8 @@ mod tests {
         // after shell_parse_argv: '/my dir/nero' for bash
         assert_eq!(argos_bash("/my dir/nero"), r"''\''/my dir/nero'\'''");
         assert!(is_cpu_hwmon("k10temp\n") && !is_cpu_hwmon("nvme"));
+        assert!(cpu_hwmon_rank("coretemp") < cpu_hwmon_rank("acpitz"));
+        assert_eq!(cpu_hwmon_rank("acpitz\n"), Some(1));
         assert_eq!(
             (milli_to_deg("45500\n"), milli_to_deg("x")),
             (Some(45), None)

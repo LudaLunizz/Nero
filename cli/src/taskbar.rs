@@ -318,7 +318,26 @@ fn undo() -> Res {
                 }
             }
             tb::UndoStep::Disable(uuid) => {
-                run_quiet("gnome-extensions", &["disable", uuid]);
+                if !run_quiet("gnome-extensions", &["disable", uuid]) {
+                    println!("could not disable {uuid}: gnome-extensions disable {uuid}");
+                }
+            }
+            tb::UndoStep::RestoreSplitMonitor(value) => {
+                let schemas = split_dir().join("schemas");
+                let schemas = schemas.to_string_lossy();
+                let args = [
+                    "--schemadir",
+                    &schemas,
+                    "set",
+                    tb::SPLIT_SCHEMA,
+                    "monitor",
+                    &value,
+                ];
+                if run_quiet("gsettings", &args) {
+                    println!("the Argos buttons go back to {value}");
+                } else {
+                    println!("could not put the {} monitor back to {value}", tb::SPLIT);
+                }
             }
         }
     }
@@ -396,7 +415,8 @@ fn setup(monitor: Option<&str>) -> Res {
 
     // 3. optional: the Argos buttons on another monitor's taskbar
     if let Some(m) = monitor {
-        tb::note_split(&mut record, split_dir().exists());
+        let present = split_dir().exists();
+        tb::note_split(&mut record, present, present.then(split_monitor).flatten());
         write_record(&state, &record)?;
         install_split(m)?;
     }
@@ -431,6 +451,24 @@ fn install_sysmon(state: &Path, stamp: &str) -> Res<tb::SysmonBefore> {
     };
     write_atomic(&target, wrapper.as_bytes(), 0o755)?;
     Ok(before)
+}
+
+/// The monitor setting of the split extension that is there now, if it reads.
+fn split_monitor() -> Option<String> {
+    let schemas = split_dir().join("schemas");
+    run(
+        "gsettings",
+        &[
+            "--schemadir",
+            &schemas.to_string_lossy(),
+            "get",
+            tb::SPLIT_SCHEMA,
+            "monitor",
+        ],
+    )
+    .ok()
+    .map(|v| v.trim().to_string())
+    .filter(|v| !v.is_empty())
 }
 
 fn install_split(monitor: &str) -> Res {
