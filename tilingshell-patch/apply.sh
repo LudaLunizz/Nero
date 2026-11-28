@@ -32,13 +32,24 @@ echo "built build/$UUID"
 if [ "${1:-}" = --install ]; then
   SHELL_DATA="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell"
   DEST="$SHELL_DATA/extensions/$UUID"
+  mkdir -p "$SHELL_DATA/extensions"   # a fresh user has no extensions folder yet
+  # copy next to it first: a copy that fails (disk full) leaves the old copy in
+  # place, never a half-copied extension that GNOME loads at the next login
+  # (built in extension-backups: GNOME does not scan it, and it is on the same
+  # file system, so the last mv is a rename)
+  mkdir -p "$SHELL_DATA/extension-backups"
+  NEW="$SHELL_DATA/extension-backups/.$UUID.nero-new"
+  rm -rf "$NEW"
+  if ! cp -r "build/$UUID" "$NEW"; then
+    rm -rf "$NEW"
+    echo "copy failed: $DEST left as it was" >&2
+    exit 1
+  fi
   if [ -d "$DEST" ]; then
-    mkdir -p "$SHELL_DATA/extension-backups"
     BAK="$SHELL_DATA/extension-backups/$UUID.bak-$(date +%Y%m%d-%H%M%S)"
     mv "$DEST" "$BAK"
     echo "old copy kept in $BAK"
   fi
-  mkdir -p "$SHELL_DATA/extensions"   # a fresh user has no extensions folder yet
-  cp -r "build/$UUID" "$DEST"
+  mv "$NEW" "$DEST"
   echo "installed to $DEST: log out and back in (Wayland) to load it"
 fi

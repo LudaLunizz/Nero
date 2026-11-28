@@ -138,8 +138,10 @@ fn fake_tools(home: &Path, argos_installed: bool, dtp_installed: bool) -> PathBu
              'info argos@pew.worldwidemann.com') [ {argos_installed} = true ] && echo '  Enabled: No' || exit 1;;\n\
              'info ubuntu-dock@ubuntu.com') echo '  Enabled: Yes';;\n\
              'enable nero-argos-split@LudaLunizz') exit 1;;\n\
+             'disable dash-to-panel@jderose9.github.com') [ -e \"{}/fail-disable\" ] && exit 1;;\n\
              esac\nexit 0",
-            dtp.display()
+            dtp.display(),
+            home.display()
         ),
     );
     // a dconf that keeps the Dash to Panel settings in a file (TOP until changed)
@@ -156,7 +158,7 @@ fn fake_tools(home: &Path, argos_installed: bool, dtp_installed: bool) -> PathBu
     script(
         "gsettings",
         &format!(
-            "case \"$*\" in *' panel-position BOTTOM') printf \"[/]\\npanel-position='BOTTOM'\\n\" > \"{}\";; esac; exit 0",
+            "case \"$*\" in *' get org.gnome.shell.extensions.nero-argos-split monitor') echo \"'HDMI-1'\";; *' panel-position BOTTOM') printf \"[/]\\npanel-position='BOTTOM'\\n\" > \"{}\";; esac; exit 0",
             db.display()
         ),
     );
@@ -388,5 +390,45 @@ fn taskbar_without_argos_and_without_dash_to_panel() {
     let o = nero(&home, Some(&bin), &["taskbar", "undo"]);
     assert_eq!(o.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&o.stderr).contains("nothing to undo"));
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
+fn taskbar_undo_puts_back_a_split_that_was_there() {
+    let home = tmp("splitbefore");
+    let bin = fake_tools(&home, true, true);
+    // the split extension is there already, its buttons on HDMI-1
+    let ext = home.join("data/gnome-shell/extensions/nero-argos-split@LudaLunizz");
+    fs::create_dir_all(ext.join("schemas")).unwrap();
+    let o = nero(
+        &home,
+        Some(&bin),
+        &["taskbar", "setup", "--monitor", "DP-1"],
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    // a Dash to Panel that will not switch off is reported, not ignored
+    fs::write(home.join("fail-disable"), "").unwrap();
+    fs::write(home.join("calls.log"), "").unwrap();
+    let o = nero(&home, Some(&bin), &["taskbar", "undo"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let out = stdout(&o);
+    // not removed, but its monitor goes back to what it was
+    assert!(ext.exists());
+    assert!(
+        calls(&home)
+            .iter()
+            .any(|l| l
+                .ends_with(" set org.gnome.shell.extensions.nero-argos-split monitor 'HDMI-1'")),
+        "{:?}",
+        calls(&home)
+    );
+    assert!(
+        out.contains("the Argos buttons go back to 'HDMI-1'"),
+        "{out}"
+    );
+    assert!(
+        out.contains("could not disable dash-to-panel@jderose9.github.com"),
+        "{out}"
+    );
     let _ = fs::remove_dir_all(&home);
 }

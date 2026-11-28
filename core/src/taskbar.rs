@@ -165,6 +165,10 @@ pub struct Record {
     pub sysmon: SysmonBefore,
     /// The split extension was put in by setup (not there before).
     pub split_added: bool,
+    /// The split extension was there before: its `monitor` setting then
+    /// (GVariant text, as `gsettings get` prints it), put back by undo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split_monitor: Option<String>,
 }
 
 /// The Argos script `sysmon.1s.sh` before setup.
@@ -201,6 +205,7 @@ pub fn merge_record(old: Option<Record>, found: &Found, dconf_backup: &str) -> R
             argos_enabled: found.argos_enabled,
             sysmon: SysmonBefore::Untouched,
             split_added: false,
+            split_monitor: None,
         },
         Some(mut r) => {
             if r.argos_enabled.is_none() {
@@ -218,10 +223,13 @@ pub fn note_sysmon(r: &mut Record, before: SysmonBefore) {
     }
 }
 
-/// The record once the split extension is about to be written.
-pub fn note_split(r: &mut Record, present_before: bool) {
+/// The record once the split extension is about to be written
+/// (`monitor_before` = its monitor setting when it was there already).
+pub fn note_split(r: &mut Record, present_before: bool, monitor_before: Option<String>) {
     if !present_before {
         r.split_added = true;
+    } else if !r.split_added && r.split_monitor.is_none() {
+        r.split_monitor = monitor_before;
     }
 }
 
@@ -237,6 +245,8 @@ pub enum UndoStep {
     RemoveSysmon,
     /// Disable and remove the split extension.
     RemoveSplit,
+    /// Put the split extension's monitor setting back (GVariant text).
+    RestoreSplitMonitor(String),
 }
 
 /// The steps that put back what `r` recorded.
@@ -244,6 +254,8 @@ pub fn undo_steps(r: &Record) -> Vec<UndoStep> {
     let mut v = vec![UndoStep::LoadDconf(r.dconf_backup.clone())];
     if r.split_added {
         v.push(UndoStep::RemoveSplit);
+    } else if let Some(m) = &r.split_monitor {
+        v.push(UndoStep::RestoreSplitMonitor(m.clone()));
     }
     match &r.sysmon {
         SysmonBefore::Saved(f) => v.push(UndoStep::RestoreSysmon(f.clone())),
@@ -437,7 +449,7 @@ mod tests {
             "dash-to-panel-2.dconf",
         );
         note_sysmon(&mut second, SysmonBefore::Wrapper);
-        note_split(&mut second, false);
+        note_split(&mut second, false, None);
         assert_eq!(second.dconf_backup, "dash-to-panel-1.dconf");
         assert!(second.dock_enabled && !second.dtp_enabled);
         assert_eq!(
@@ -448,8 +460,23 @@ mod tests {
         assert!(second.split_added);
         // a split that was there before setup is never removed
         let mut r = merge_record(None, &found(false, true, None), "x.dconf");
-        note_split(&mut r, true);
+        note_split(&mut r, true, Some("'HDMI-1'".into()));
         assert!(!r.split_added);
+        // its monitor setting of before is kept, a later setup does not replace it
+        note_split(&mut r, true, Some("'DP-1'".into()));
+        assert_eq!(r.split_monitor.as_deref(), Some("'HDMI-1'"));
+        assert_eq!(
+            undo_steps(&r),
+            [
+                UndoStep::LoadDconf("x.dconf".into()),
+                UndoStep::RestoreSplitMonitor("'HDMI-1'".into()),
+            ]
+        );
+        // a record written before this field still reads
+        let old = r#"{"dconf_backup":"x","dock_enabled":false,"dtp_enabled":true,
+            "argos_enabled":null,"sysmon":"Untouched","split_added":false}"#;
+        let old: Record = serde_json::from_str(old).unwrap();
+        assert_eq!(old.split_monitor, None);
     }
 
     #[test]
@@ -461,6 +488,7 @@ mod tests {
             argos_enabled: Some(false),
             sysmon: SysmonBefore::Saved("s.bak".into()),
             split_added: true,
+            split_monitor: None,
         };
         assert_eq!(
             undo_steps(&r),
