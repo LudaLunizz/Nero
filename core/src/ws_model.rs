@@ -455,7 +455,9 @@ pub fn switch(
         let top = facts
             .windows
             .iter()
-            .filter(|w| model.vw.contains_key(&w.id))
+            // a window on all workspaces was there before the switch too: raising
+            // it would hide the window that came in
+            .filter(|w| model.vw.contains_key(&w.id) && !w.on_all)
             .filter(|w| w.monitor == monitor && !w.minimized && real_after(w) == Some(VISIBLE))
             .max_by_key(|w| w.stack);
         if let Some(w) = top {
@@ -831,6 +833,23 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, Effect::Raise { .. }))
         );
+    }
+
+    #[test]
+    fn a_window_on_all_workspaces_is_not_the_one_raised() {
+        // 1 lives on virtual workspace 1 (parked on real 2), 2 is on all
+        // workspaces and on top
+        let mut f = facts(vec![fact(1, 0, 2), fact(2, 0, 0)]);
+        f.windows[1].on_all = true;
+        f.windows[1].stack = 10;
+        let mut m = tracked(&f);
+        m.vw.insert(1, 1);
+        m.vw.insert(2, 0);
+        m.current.insert("DP-1".into(), 0);
+        f.focus_monitor = Some(0);
+        let mut out = switch(m, &f, 0, 1, None);
+        out.effects.retain(|e| matches!(e, Effect::Raise { .. }));
+        assert_eq!(out.effects, vec![Effect::Raise { id: 1 }]);
     }
 
     #[test]

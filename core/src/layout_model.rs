@@ -143,6 +143,21 @@ fn canonical(windows: &[Entry]) -> String {
     serde_json::to_string(windows).expect("plain structs")
 }
 
+/// The list without titles: what a shrink must keep for two saves in a row.
+/// Titles change all the time (terminals, browser tabs), so with them in, a
+/// closed window would never be saved while any title kept moving.
+fn shrink_key(windows: &[Entry]) -> String {
+    let plain: Vec<Entry> = windows
+        .iter()
+        .cloned()
+        .map(|mut e| {
+            e.title.clear();
+            e
+        })
+        .collect();
+    canonical(&plain)
+}
+
 /// What JS needs after reading the file at enable.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -344,11 +359,12 @@ pub fn save(
         model.pending_shrink = None;
         return SaveOut { model, write: None };
     }
+    let key = shrink_key(&windows);
     if !force
         && windows.len() < model.last_count
-        && model.pending_shrink.as_deref() != Some(text.as_str())
+        && model.pending_shrink.as_deref() != Some(key.as_str())
     {
-        model.pending_shrink = Some(text);
+        model.pending_shrink = Some(key);
         return SaveOut { model, write: None };
     }
     model.pending_shrink = None;
@@ -682,11 +698,13 @@ pub fn missing_apps(model: &Model) -> Vec<String> {
         return vec![];
     };
     let mut seen = HashSet::new();
+    // a short `used` list from JS: an entry past its end was not taken yet
+    // (zip would drop it, and its app would never be launched)
     r.saved
         .iter()
-        .zip(&r.used)
-        .filter(|(_, used)| !**used)
-        .map(|(e, _)| e.app.clone())
+        .enumerate()
+        .filter(|(i, _)| !r.used.get(*i).copied().unwrap_or(false))
+        .map(|(_, e)| e.app.clone())
         .filter(|a| seen.insert(a.clone()))
         .collect()
 }
@@ -904,6 +922,12 @@ mod tests {
         let back = save(o1.model, &two, &opts, false, "t8");
         assert_eq!(back.write, None);
         assert_eq!(save(back.model, one, &opts, false, "t9").write, None);
+        // a title that changes between the two sightings does not hold the shrink
+        // back: the same windows in the same spots is the same shrink
+        let o1 = save(m.clone(), one, &opts, false, "t10");
+        let retitled = [snap("a.desktop", "A - new title", 0)];
+        let o2 = save(o1.model, &retitled, &opts, false, "t11");
+        assert!(o2.write.unwrap().contains("A - new title"));
         // a file read at start counts as written
         let started = start(Some(&text));
         assert!(started.has_saved);
@@ -989,6 +1013,8 @@ mod tests {
         let mut short = c2.model.clone();
         short.restore.as_mut().unwrap().used.clear();
         short.claimed.clear();
+        // and it still lists the apps of every saved window as missing
+        assert_eq!(missing_apps(&short), vec!["b.desktop".to_string()]);
         assert!(claim(short, &claim_win(10, "b.desktop", "x")).run.is_some());
         // closed windows leave `claimed` at the next save
         let kept = forget_gone(c2.model.clone(), Some(&[8]));
