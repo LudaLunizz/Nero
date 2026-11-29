@@ -34,10 +34,25 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.7
+## What's new in 0.2.10
 
-0.2.6 and 0.2.7 only bring these docs up to date; the code is the same as 0.2.5,
-which added this:
+Twenty bug fixes from two review rounds (#95, #96, PR #97; #98, #99, PR #100).
+Nothing you rely on changed. The ones you may notice:
+
+- **`nero sysmon`** no longer doubles network speeds on bridges and VLANs, and a
+  failing `nvidia-smi` falls through to the AMD card instead of showing nothing.
+- **Workspaces:** a saved workspace past the configured count lands on the last
+  one, and a move key without a monitor changes nothing.
+- **Layouts:** a closed window is saved even while terminal and browser titles
+  keep changing.
+- **`apply.sh --install`** swaps the new Tiling Shell in only after the copy
+  worked, so a failed copy no longer leaves a half-copied one.
+
+[Release notes 0.2.10](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.10) ·
+[0.2.9](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.9) ·
+[0.2.8](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.8)
+
+### In 0.2.5
 
 **The drag preview follows your windows.** Hold the tiling key while you drag,
 and the target now takes its columns from the windows already on screen:
@@ -49,9 +64,7 @@ and the target now takes its columns from the windows already on screen:
 - **Portrait screens never get columns.** The target is always full width; only
   the layout's rows divide it.
 
-[Release notes 0.2.7](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.7) ·
-[0.2.6](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.6) ·
-[0.2.5](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.5)
+[Release notes 0.2.5](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.5)
 
 ### In 0.2.2
 
@@ -185,7 +198,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.7.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.10.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
