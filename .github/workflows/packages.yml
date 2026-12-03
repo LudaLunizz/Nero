@@ -1,0 +1,38 @@
+name: packages
+# Builds the .deb and .rpm for a release and adds them (with
+# SHA256SUMS-packages.txt) to that release. Runs by itself when a release is
+# published; run it by hand to (re)build them for an existing tag.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "release tag, e.g. v0.2.11"
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: packages-${{ github.event.release.tag_name || inputs.tag }}
+jobs:
+  packages:
+    # the oldest system we target, so the nero binary runs on everything newer
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libglib2.0-bin rpm
+      - run: rustup update stable && rustup default stable && rustup target add wasm32-unknown-unknown
+      - run: packaging/build-packages.sh
+      - name: package version matches the tag
+        run: |
+          v="${TAG#v}"
+          test -f "dist/nero_${v}_amd64.deb" && test -f "dist/nero-${v}-1.x86_64.rpm"
+      - name: add to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/*.deb dist/*.rpm dist/SHA256SUMS-packages.txt --clobber --repo "$GITHUB_REPOSITORY"
