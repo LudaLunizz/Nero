@@ -206,6 +206,26 @@ gnome-extensions enable nero-layout@LudaLunizz
 The Tiling Shell patch and the `nero` command are not zipped: build those from
 source as below.
 
+**As a package:** from the next release on, each release also has a `.deb` and an
+`.rpm` (check them against `SHA256SUMS-packages.txt`). One package holds the `nero`
+command and keep-onscreen, nero-layout and nero-workspaces, installed for every
+user in `/usr/share/gnome-shell/extensions`. It needs GNOME Shell 46 or newer
+(Ubuntu 24.04, Fedora 40, or newer).
+
+```sh
+sudo apt install ./nero_*_amd64.deb      # Debian, Ubuntu, Mint, Pop!_OS
+sudo dnf install ./nero-*.x86_64.rpm     # Fedora (zypper install on openSUSE)
+# log out, log back in, then enable the parts you want:
+gnome-extensions enable nero-layout@LudaLunizz
+```
+
+The taskbar extension stays out of the package, because `nero taskbar setup`
+puts it in for you. The Tiling Shell patch isn't in it either. A copy in
+`~/.local/share/gnome-shell/extensions` (from a zip or from source) wins over the
+packaged one. To build the packages yourself, run `packaging/build-packages.sh`
+(needs `dpkg-deb` and/or `rpmbuild`). There's no Flatpak: GNOME Shell only loads
+extensions from those two folders, and a Flatpak can't put files there.
+
 **From source:** you need Rust (edition 2024) with the WebAssembly target:
 
 ```sh
