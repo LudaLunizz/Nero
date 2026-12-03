@@ -34,7 +34,16 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.10
+## What's new in 0.2.11
+
+**Packages.** Each release now also has a `.deb` and an `.rpm` (#102, PR #103).
+They hold the `nero` command plus keep-onscreen, nero-layout and nero-workspaces
+for every user, so you no longer need Rust for the command. See
+[Get started](#get-started). The code is the same as in 0.2.10.
+
+[Release notes 0.2.11](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.11)
+
+### In 0.2.10
 
 Twenty bug fixes from two review rounds (#95, #96, PR #97; #98, #99, PR #100).
 Nothing you rely on changed. The ones you may notice:
@@ -198,7 +207,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.10.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.11.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
@@ -206,7 +215,7 @@ gnome-extensions enable nero-layout@LudaLunizz
 The Tiling Shell patch and the `nero` command are not zipped: build those from
 source as below.
 
-**As a package:** from the next release on, each release also has a `.deb` and an
+**As a package:** each release since 0.2.11 also has a `.deb` and an
 `.rpm` (check them against `SHA256SUMS-packages.txt`). One package holds the `nero`
 command and keep-onscreen, nero-layout and nero-workspaces, installed for every
 user in `/usr/share/gnome-shell/extensions`. It needs GNOME Shell 46 or newer
