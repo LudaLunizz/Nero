@@ -394,6 +394,59 @@ fn taskbar_without_argos_and_without_dash_to_panel() {
 }
 
 #[test]
+fn taskbar_undo_goes_on_after_a_step_fails() {
+    let home = tmp("undostuck");
+    let bin = fake_tools(&home, true, true);
+    fs::create_dir_all(home.join(".config/argos")).unwrap();
+    fs::write(
+        home.join(".config/argos/sysmon.1s.sh"),
+        "#!/bin/bash\necho old\n",
+    )
+    .unwrap();
+    let o = nero(&home, Some(&bin), &["taskbar", "setup"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let state = home.join("state/nero");
+    let with = |ext: &str| -> Vec<PathBuf> {
+        fs::read_dir(&state)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.to_string_lossy().ends_with(ext))
+            .collect()
+    };
+    // the saved copy of the user's old script is gone: no retry can bring it back
+    for p in with(".bak") {
+        if fs::read_to_string(&p).is_ok_and(|t| t.contains("echo old")) {
+            fs::remove_file(p).unwrap();
+        }
+    }
+    // and so is the Dash to Panel backup: that step fails, the others still run
+    let dconf = with(".dconf");
+    assert_eq!(dconf.len(), 1);
+    fs::remove_file(&dconf[0]).unwrap();
+    fs::write(home.join("calls.log"), "").unwrap();
+    let o = nero(&home, Some(&bin), &["taskbar", "undo"]);
+    assert_eq!(o.status.code(), Some(1));
+    let (out, err) = (stdout(&o), String::from_utf8_lossy(&o.stderr).into_owned());
+    assert!(err.contains("cannot read"), "{err}");
+    assert!(err.contains("undo not finished"), "{err}");
+    assert!(
+        out.contains("sysmon.1s.sh.") || out.contains("is gone"),
+        "{out}"
+    );
+    // the steps after the failed one ran, and the record stays for a second try
+    assert!(
+        calls(&home)
+            .iter()
+            .any(|l| l == "gnome-extensions enable ubuntu-dock@ubuntu.com"),
+        "{:?}",
+        calls(&home)
+    );
+    assert!(state.join("taskbar-setup.json").exists());
+    let _ = fs::remove_dir_all(&home);
+}
+
+#[test]
 fn taskbar_undo_puts_back_a_split_that_was_there() {
     let home = tmp("splitbefore");
     let bin = fake_tools(&home, true, true);
