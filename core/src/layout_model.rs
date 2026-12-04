@@ -610,30 +610,31 @@ pub fn place(model: &Model, facts: &PlaceFacts, run: Option<u64>) -> Vec<Action>
             .iter()
             .position(|m| m.connector.as_deref() == Some(c))
     });
-    let Some(m) = m else {
-        return out; // that monitor is not connected: leave the window where it opened
-    };
     let mut fullscreen = w.fullscreen;
     let mut any_max = w.any_maximized;
     let mut maximized = w.maximized;
-    if fullscreen && !e.fullscreen {
-        out.push(Action::Unfullscreen);
-        fullscreen = false;
-    }
-    if any_max && !e.maximized {
-        out.push(Action::Unmaximize);
-        any_max = false;
-        maximized = false;
-    }
-    let moved = w.monitor != m as i64;
-    if moved {
-        out.push(Action::ToMonitor { monitor: m as i64 });
-    }
-    if let Some(spot) = &e.spot {
-        let rect = layout::from_spot(spot, &facts.monitors[m].work_area);
-        // after a monitor move the frame is not known here: always set it then
-        if !any_max && !fullscreen && (moved || rect != w.frame) {
-            out.push(Action::MoveResize { rect });
+    // a monitor that is not connected: leave the window where it opened (no
+    // move, no resize), but its flags (maximized, above, ...) still apply
+    if let Some(m) = m {
+        if fullscreen && !e.fullscreen {
+            out.push(Action::Unfullscreen);
+            fullscreen = false;
+        }
+        if any_max && !e.maximized {
+            out.push(Action::Unmaximize);
+            any_max = false;
+            maximized = false;
+        }
+        let moved = w.monitor != m as i64;
+        if moved {
+            out.push(Action::ToMonitor { monitor: m as i64 });
+        }
+        if let Some(spot) = &e.spot {
+            let rect = layout::from_spot(spot, &facts.monitors[m].work_area);
+            // after a monitor move the frame is not known here: always set it then
+            if !any_max && !fullscreen && (moved || rect != w.frame) {
+                out.push(Action::MoveResize { rect });
+            }
         }
     }
     if e.maximized && !maximized {
@@ -1157,10 +1158,27 @@ mod tests {
         // saved maximized and maximized now: no move, no unmaximize
         e.maximized = true;
         assert!(place(&claimed(e.clone()), &facts, None).is_empty());
-        // monitor not connected: only the workspace part
+        // monitor not connected: the workspace part, no move; flags still apply
         e.connector = Some("DP-9".into());
         e.sticky = true;
-        assert_eq!(place(&claimed(e), &facts, None), vec![Action::Stick]);
+        assert_eq!(
+            place(&claimed(e.clone()), &facts, None),
+            vec![Action::Stick]
+        );
+        e.above = true;
+        e.minimized = true;
+        e.maximized = false;
+        let mut plain = place_win(1, 0);
+        plain.maximized = false;
+        plain.any_maximized = false;
+        let facts3 = PlaceFacts {
+            window: plain,
+            ..facts.clone()
+        };
+        assert_eq!(
+            place(&claimed(e), &facts3, None),
+            vec![Action::Stick, Action::Above, Action::Minimize]
+        );
     }
 
     #[test]

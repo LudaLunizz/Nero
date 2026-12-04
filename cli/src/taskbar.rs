@@ -235,6 +235,100 @@ fn load_dconf(state: &Path, file: &Path) -> Res {
     Ok(())
 }
 
+/// One undo step. A step that fails does not stop the others (see `undo`).
+fn undo_step(state: &Path, step: tb::UndoStep) -> Res {
+    match step {
+        tb::UndoStep::LoadDconf(name) => {
+            let file = state.join(&name);
+            load_dconf(state, &file)?;
+            println!("Dash to Panel settings put back from {}", file.display());
+        }
+        tb::UndoStep::RemoveSplit => {
+            run_quiet("gnome-extensions", &["disable", tb::SPLIT]);
+            let dir = split_dir();
+            if dir.exists() {
+                fs::remove_dir_all(&dir)
+                    .map_err(|e| format!("cannot remove {}: {e}", dir.display()))?;
+            }
+            println!("removed {}", tb::SPLIT);
+        }
+        tb::UndoStep::RestoreSysmon(name) => {
+            let bak = state.join(&name);
+            let old = match fs::read(&bak) {
+                Ok(old) => old,
+                // gone for good: retrying cannot help, so say so and let the undo finish
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    println!(
+                        "cannot put your old sysmon.1s.sh back: {} is gone; the nero one stays",
+                        bak.display()
+                    );
+                    return Ok(());
+                }
+                Err(e) => return Err(format!("cannot read {}: {e}", bak.display())),
+            };
+            let target = sysmon_path();
+            // a script written since setup is saved first, never lost
+            if let Ok(now) = fs::read(&target)
+                && !tb::is_wrapper(&String::from_utf8_lossy(&now))
+            {
+                let keep = write_new(
+                    state,
+                    &format!("sysmon.1s.sh.{}-before-undo.bak", stamp()),
+                    &now,
+                )?;
+                println!("your sysmon.1s.sh of now is saved as {}", keep.display());
+            }
+            write_atomic(&target, &old, 0o755)?;
+            println!("your old sysmon.1s.sh is back");
+        }
+        tb::UndoStep::RemoveSysmon => {
+            let target = sysmon_path();
+            // only a nero wrapper goes (from any nero binary), never a
+            // script written since
+            match fs::read_to_string(&target) {
+                Ok(t) if tb::is_wrapper(&t) => {
+                    fs::remove_file(&target)
+                        .map_err(|e| format!("cannot remove {}: {e}", target.display()))?;
+                    println!("removed sysmon.1s.sh");
+                }
+                Ok(_) => println!(
+                    "left {} alone: it was changed after setup",
+                    target.display()
+                ),
+                Err(_) => {}
+            }
+        }
+        tb::UndoStep::Enable(uuid) => {
+            if !run_quiet("gnome-extensions", &["enable", uuid]) {
+                println!("could not enable {uuid}: gnome-extensions enable {uuid}");
+            }
+        }
+        tb::UndoStep::Disable(uuid) => {
+            if !run_quiet("gnome-extensions", &["disable", uuid]) {
+                println!("could not disable {uuid}: gnome-extensions disable {uuid}");
+            }
+        }
+        tb::UndoStep::RestoreSplitMonitor(value) => {
+            let schemas = split_dir().join("schemas");
+            let schemas = schemas.to_string_lossy();
+            let args = [
+                "--schemadir",
+                &schemas,
+                "set",
+                tb::SPLIT_SCHEMA,
+                "monitor",
+                &value,
+            ];
+            if run_quiet("gsettings", &args) {
+                println!("the Argos buttons go back to {value}");
+            } else {
+                println!("could not put the {} monitor back to {value}", tb::SPLIT);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn undo() -> Res {
     let state = state_dir();
     let Some(record) = read_record(&state)? else {
@@ -260,86 +354,19 @@ fn undo() -> Res {
         println!("Dash to Panel settings put back from {}", file.display());
         return Ok(());
     };
+    // every step runs, even after one failed; the record is kept only when something
+    // failed, so a second `nero taskbar undo` tries again (the steps are repeatable)
+    let mut failed = 0;
     for step in tb::undo_steps(&record) {
-        match step {
-            tb::UndoStep::LoadDconf(name) => {
-                let file = state.join(&name);
-                load_dconf(&state, &file)?;
-                println!("Dash to Panel settings put back from {}", file.display());
-            }
-            tb::UndoStep::RemoveSplit => {
-                run_quiet("gnome-extensions", &["disable", tb::SPLIT]);
-                let dir = split_dir();
-                if dir.exists() {
-                    fs::remove_dir_all(&dir)
-                        .map_err(|e| format!("cannot remove {}: {e}", dir.display()))?;
-                }
-                println!("removed {}", tb::SPLIT);
-            }
-            tb::UndoStep::RestoreSysmon(name) => {
-                let bak = state.join(&name);
-                let old =
-                    fs::read(&bak).map_err(|e| format!("cannot read {}: {e}", bak.display()))?;
-                let target = sysmon_path();
-                // a script written since setup is saved first, never lost
-                if let Ok(now) = fs::read(&target)
-                    && !tb::is_wrapper(&String::from_utf8_lossy(&now))
-                {
-                    let keep = write_new(
-                        &state,
-                        &format!("sysmon.1s.sh.{}-before-undo.bak", stamp()),
-                        &now,
-                    )?;
-                    println!("your sysmon.1s.sh of now is saved as {}", keep.display());
-                }
-                write_atomic(&target, &old, 0o755)?;
-                println!("your old sysmon.1s.sh is back");
-            }
-            tb::UndoStep::RemoveSysmon => {
-                let target = sysmon_path();
-                // only a nero wrapper goes (from any nero binary), never a
-                // script written since
-                match fs::read_to_string(&target) {
-                    Ok(t) if tb::is_wrapper(&t) => {
-                        fs::remove_file(&target)
-                            .map_err(|e| format!("cannot remove {}: {e}", target.display()))?;
-                        println!("removed sysmon.1s.sh");
-                    }
-                    Ok(_) => println!(
-                        "left {} alone: it was changed after setup",
-                        target.display()
-                    ),
-                    Err(_) => {}
-                }
-            }
-            tb::UndoStep::Enable(uuid) => {
-                if !run_quiet("gnome-extensions", &["enable", uuid]) {
-                    println!("could not enable {uuid}: gnome-extensions enable {uuid}");
-                }
-            }
-            tb::UndoStep::Disable(uuid) => {
-                if !run_quiet("gnome-extensions", &["disable", uuid]) {
-                    println!("could not disable {uuid}: gnome-extensions disable {uuid}");
-                }
-            }
-            tb::UndoStep::RestoreSplitMonitor(value) => {
-                let schemas = split_dir().join("schemas");
-                let schemas = schemas.to_string_lossy();
-                let args = [
-                    "--schemadir",
-                    &schemas,
-                    "set",
-                    tb::SPLIT_SCHEMA,
-                    "monitor",
-                    &value,
-                ];
-                if run_quiet("gsettings", &args) {
-                    println!("the Argos buttons go back to {value}");
-                } else {
-                    println!("could not put the {} monitor back to {value}", tb::SPLIT);
-                }
-            }
+        if let Err(e) = undo_step(&state, step) {
+            eprintln!("{e}");
+            failed += 1;
         }
+    }
+    if failed > 0 {
+        return Err(format!(
+            "undo not finished: {failed} step(s) failed (see above); run `nero taskbar undo` again after fixing that"
+        ));
     }
     // the next setup starts a new record; this one stays for reference
     let rec = state.join(tb::RECORD);
