@@ -7,13 +7,37 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("nero-cli-test-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&d);
+/// A new empty folder for one test, removed when it goes out of scope (also when the
+/// test fails). The name holds the test name, the pid and a counter, so no two tests
+/// or runs share a path.
+struct Scratch(PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        if let Err(e) = fs::remove_dir_all(&self.0)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("cannot remove {}: {e}", self.0.display());
+        }
+    }
+}
+
+fn tmp(name: &str) -> Scratch {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let d = std::env::temp_dir().join(format!("nero-cli-test-{name}-{}-{n}", std::process::id()));
     fs::create_dir_all(&d).unwrap();
-    d
+    Scratch(d)
 }
 
 fn nero(home: &Path, extra_path: Option<&Path>, args: &[&str]) -> Output {
@@ -92,7 +116,6 @@ fn sysmon_panel_and_dropdown() {
     let out = stdout(&nero(&home, None, &["sysmon"]));
     assert!(out.contains("Claude usage: loading…"), "{out}");
     assert!(!Path::new("/tmp/nero-planted").exists());
-    let _ = fs::remove_dir_all(&home);
 }
 
 #[test]
@@ -109,7 +132,6 @@ fn unknown_commands_are_refused() {
     );
     assert!(stdout(&nero(&home, None, &["--help"])).contains("nero taskbar setup"));
     assert!(stdout(&nero(&home, None, &["--version"])).starts_with("nero "));
-    let _ = fs::remove_dir_all(&home);
 }
 
 /// A folder with fake programs that log their arguments to `calls.log`.
@@ -357,7 +379,6 @@ fn taskbar_setup_and_undo() {
     assert_eq!(o.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&o.stderr).contains("undone already"));
     assert!(!calls(&home).iter().any(|l| l.starts_with("dconf load")));
-    let _ = fs::remove_dir_all(&home);
 }
 
 #[test]
@@ -373,7 +394,6 @@ fn taskbar_without_argos_and_without_dash_to_panel() {
             .join("data/gnome-shell/extensions/nero-argos-split@LudaLunizz")
             .exists()
     );
-    let _ = fs::remove_dir_all(&home);
 
     let home = tmp("nodtp");
     let bin = fake_tools(&home, true, false);
@@ -390,7 +410,6 @@ fn taskbar_without_argos_and_without_dash_to_panel() {
     let o = nero(&home, Some(&bin), &["taskbar", "undo"]);
     assert_eq!(o.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&o.stderr).contains("nothing to undo"));
-    let _ = fs::remove_dir_all(&home);
 }
 
 #[test]
@@ -443,7 +462,6 @@ fn taskbar_undo_goes_on_after_a_step_fails() {
         calls(&home)
     );
     assert!(state.join("taskbar-setup.json").exists());
-    let _ = fs::remove_dir_all(&home);
 }
 
 #[test]
@@ -483,5 +501,4 @@ fn taskbar_undo_puts_back_a_split_that_was_there() {
         out.contains("could not disable dash-to-panel@jderose9.github.com"),
         "{out}"
     );
-    let _ = fs::remove_dir_all(&home);
 }

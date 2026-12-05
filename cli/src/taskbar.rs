@@ -41,6 +41,7 @@ fn run_out(program: &str, args: &[&str]) -> Res<Output> {
         .env("LC_ALL", "C")
         .stderr(Stdio::inherit())
         .output()
+        // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
         .map_err(|e| format!("cannot run {program}: {e}"))
 }
 
@@ -117,6 +118,7 @@ fn write_new(dir: &Path, name: &str, text: &[u8]) -> Res<PathBuf> {
         match fs::OpenOptions::new().write(true).create_new(true).open(&p) {
             Ok(mut f) => {
                 f.write_all(text)
+                    // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
                     .map_err(|e| format!("cannot write {}: {e}", p.display()))?;
                 return Ok(p);
             }
@@ -135,10 +137,15 @@ fn write_atomic(target: &Path, text: &[u8], mode: u32) -> Res {
         .file_name()
         .map_or("file".into(), |n| n.to_string_lossy().into_owned());
     let tmp = target.with_file_name(format!(".{name}.nero-tmp"));
+    // lint-allow(drop-call-result): best effort cleanup of the temp file, the first error is the one reported
     let _ = fs::remove_file(&tmp);
+    // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
     fs::write(&tmp, text).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
+    // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
     fs::set_permissions(&tmp, fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())?;
+    // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
     fs::rename(&tmp, target).map_err(|e| {
+        // lint-allow(drop-call-result): best effort cleanup of the temp file, the first error is the one reported
         let _ = fs::remove_file(&tmp);
         format!("cannot write {}: {e}", target.display())
     })
@@ -165,6 +172,7 @@ pub fn run_args(args: &[String]) -> i32 {
 fn read_record(state: &Path) -> Res<Option<tb::Record>> {
     let p = state.join(tb::RECORD);
     match fs::read_to_string(&p) {
+        // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
         Ok(t) => serde_json::from_str(&t).map(Some).map_err(|e| {
             format!(
                 "{} is damaged ({e}); move it away to start over",
@@ -177,6 +185,7 @@ fn read_record(state: &Path) -> Res<Option<tb::Record>> {
 }
 
 fn write_record(state: &Path, r: &tb::Record) -> Res {
+    // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
     let text = serde_json::to_string_pretty(r).map_err(|e| e.to_string())?;
     write_atomic(&state.join(tb::RECORD), text.as_bytes(), 0o600)
 }
@@ -194,6 +203,7 @@ fn split_dir() -> PathBuf {
 /// Load a dconf dump into the Dash to Panel path. The settings there now are kept
 /// aside first and put back if the load fails, so a failed undo changes nothing.
 fn load_dconf(state: &Path, file: &Path) -> Res {
+    // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
     let saved = fs::read(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
     let now = run("dconf", &["dump", tb::DCONF_PATH])?;
     let load = |text: &[u8]| -> Res {
@@ -202,13 +212,16 @@ fn load_dconf(state: &Path, file: &Path) -> Res {
             .args(["load", tb::DCONF_PATH])
             .stdin(Stdio::piped())
             .spawn()
+            // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
             .map_err(|e| format!("cannot run dconf: {e}"))?;
         child
             .stdin
             .take()
             .ok_or("cannot run dconf")?
             .write_all(text)
+            // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
             .map_err(|e| format!("cannot run dconf: {e}"))?;
+        // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
         let status = child.wait().map_err(|e| format!("cannot run dconf: {e}"))?;
         if status.success() {
             Ok(())
@@ -248,6 +261,7 @@ fn undo_step(state: &Path, step: tb::UndoStep) -> Res {
             let dir = split_dir();
             if dir.exists() {
                 fs::remove_dir_all(&dir)
+                    // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
                     .map_err(|e| format!("cannot remove {}: {e}", dir.display()))?;
             }
             println!("removed {}", tb::SPLIT);
@@ -288,6 +302,7 @@ fn undo_step(state: &Path, step: tb::UndoStep) -> Res {
             match fs::read_to_string(&target) {
                 Ok(t) if tb::is_wrapper(&t) => {
                     fs::remove_file(&target)
+                        // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
                         .map_err(|e| format!("cannot remove {}: {e}", target.display()))?;
                     println!("removed sysmon.1s.sh");
                 }
@@ -295,7 +310,9 @@ fn undo_step(state: &Path, step: tb::UndoStep) -> Res {
                     "left {} alone: it was changed after setup",
                     target.display()
                 ),
-                Err(_) => {}
+                // no script there: nothing to remove
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("cannot read {}: {e}", target.display())),
             }
         }
         tb::UndoStep::Enable(uuid) => {
@@ -371,6 +388,7 @@ fn undo() -> Res {
     // the next setup starts a new record; this one stays for reference
     let rec = state.join(tb::RECORD);
     let done = state.join(format!("taskbar-setup.{}.undone.json", stamp()));
+    // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
     fs::rename(&rec, &done).map_err(|e| format!("cannot move {}: {e}", rec.display()))?;
     println!("undo done (a change to the extensions shows after the next log in on Wayland)");
     Ok(())
@@ -388,6 +406,7 @@ fn setup(monitor: Option<&str>) -> Res {
         .recursive(true)
         .mode(0o700)
         .create(&state)
+        // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
         .map_err(|e| format!("cannot make {}: {e}", state.display()))?;
     let old = read_record(&state)?;
     let argos = have_extension(tb::ARGOS);
@@ -456,8 +475,10 @@ fn setup(monitor: Option<&str>) -> Res {
 fn install_sysmon(state: &Path, stamp: &str) -> Res<tb::SysmonBefore> {
     let target = sysmon_path();
     if let Some(dir) = target.parent() {
+        // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
         fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     }
+    // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
     let exe = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?;
     let wrapper = tb::argos_wrapper(&exe.to_string_lossy());
     let before = match fs::read(&target) {
@@ -465,6 +486,7 @@ fn install_sysmon(state: &Path, stamp: &str) -> Res<tb::SysmonBefore> {
         Ok(old) if tb::is_wrapper(&String::from_utf8_lossy(&old)) => tb::SysmonBefore::Wrapper,
         Ok(old) => {
             let bak = write_new(state, &format!("sysmon.1s.sh.{stamp}.bak"), &old)
+                // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
                 .map_err(|e| format!("cannot save the old script: {e}"))?;
             tb::SysmonBefore::Saved(
                 bak.file_name()
@@ -501,11 +523,14 @@ fn split_monitor() -> Option<String> {
 fn install_split(monitor: &str) -> Res {
     let dir = split_dir();
     if dir.exists() {
+        // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
         fs::remove_dir_all(&dir).map_err(|e| format!("cannot replace {}: {e}", dir.display()))?;
     }
     let schemas = dir.join("schemas");
+    // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
     fs::create_dir_all(&schemas).map_err(|e| format!("cannot make {}: {e}", schemas.display()))?;
     let put = |p: PathBuf, text: &str| {
+        // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
         fs::write(&p, text).map_err(|e| format!("cannot write {}: {e}", p.display()))
     };
     put(dir.join("extension.js"), SPLIT_JS)?;
@@ -534,6 +559,7 @@ fn install_split(monitor: &str) -> Res {
         );
     }
     println!("Argos buttons go to the taskbar on {monitor}");
+    // lint-allow(drop-call-result): a closed pipe leaves nobody to tell
     let _ = std::io::stdout().flush();
     Ok(())
 }

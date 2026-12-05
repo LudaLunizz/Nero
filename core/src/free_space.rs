@@ -20,12 +20,7 @@ pub fn is_tile_vacant(tile: &Rect, occupied: &[Rect]) -> bool {
 /// tile: the layout tile in pixels; occupied: frame rects of the other tiled
 /// windows on this monitor; vacant_tiles: the other empty tiles, which the
 /// window must not grow into.
-pub fn fit_to_free_space(
-    tile: &Rect,
-    occupied: &[Rect],
-    _work_area: &Rect,
-    vacant_tiles: &[Rect],
-) -> Rect {
+pub fn fit_to_free_space(tile: &Rect, occupied: &[Rect], vacant_tiles: &[Rect]) -> Rect {
     // A window covering most of the tile is the one being replaced (or sits
     // underneath): it is not an edge to snap against.
     let half = (tile.width * tile.height) / 2.0;

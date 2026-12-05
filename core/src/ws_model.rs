@@ -582,7 +582,7 @@ pub fn active_changed(model: Model, facts: &Facts, active: i64) -> Step {
 
 // ---- scroll and swipe ---------------------------------------------------------
 
-/// One scroll event on the panel of `monitor`.
+/// Turn one scroll event on `monitor`'s panel into a workspace step, once enough has accumulated.
 pub fn panel_scroll(mut model: Model, facts: &Facts, monitor: i64, ev: &ScrollEvent) -> Step {
     let state = model.scroll.get(&monitor).cloned().unwrap_or(ScrollState {
         acc: 0.0,
