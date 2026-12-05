@@ -34,7 +34,20 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.11
+## What's new in 0.2.12
+
+Two fixes from a code review (#105, PR #106):
+
+- **`nero taskbar undo`** keeps going when one step fails (for example a deleted
+  backup). Before, the rest stayed undone and the undo was stuck. A failed step
+  is listed, and a second undo tries it again.
+- **Layouts:** when a window's saved monitor isn't connected, the restore still
+  puts back maximized, fullscreen, always-on-top and minimized. Only the move to
+  that monitor is skipped.
+
+[Release notes 0.2.12](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.12)
+
+### In 0.2.11
 
 **Packages.** Each release now also has a `.deb` and an `.rpm` (#102, PR #103).
 They hold the `nero` command plus keep-onscreen, nero-layout and nero-workspaces
@@ -207,7 +220,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.11.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.12.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
