@@ -2,9 +2,11 @@
 //! (`core/src/sysmon.rs`, `core/src/taskbar.rs`, both tested without a desktop);
 //! this crate reads files, runs programs and prints.
 //!
-//!   nero sysmon [refresh]                   the Argos system monitor (what Argos runs every second)
-//!   nero taskbar setup [--monitor CONNECTOR]   Windows-like taskbar, system monitor, Argos buttons
-//!   nero taskbar undo                       put back what the setup changed
+//! ```text
+//! nero sysmon [refresh]                      the Argos system monitor (what Argos runs every second)
+//! nero taskbar setup [--monitor CONNECTOR]   Windows-like taskbar, system monitor, Argos buttons
+//! nero taskbar undo                          put back what the setup changed
+//! ```
 
 mod sysmon;
 mod taskbar;
