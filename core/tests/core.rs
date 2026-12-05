@@ -15,7 +15,6 @@ const fn r(x: f64, y: f64, w: f64, h: f64) -> Rect {
 const fn row(y: f64, h: f64) -> Rect {
     r(0.0, y, 1440.0, h)
 }
-const W: Rect = r(0.0, 0.0, 1440.0, 2560.0);
 const TOP: Rect = row(0.0, 640.0);
 const MID: Rect = row(640.0, 1280.0);
 const BOT: Rect = row(1920.0, 640.0);
@@ -24,33 +23,30 @@ const BOT: Rect = row(1920.0, 640.0);
 fn fit_and_vacancy() {
     assert!(is_tile_vacant(&MID, &[row(0.0, 1000.0)]));
     assert_eq!(
-        fit_to_free_space(&MID, &[row(0.0, 1000.0)], &W, &[BOT]),
+        fit_to_free_space(&MID, &[row(0.0, 1000.0)], &[BOT]),
         row(1000.0, 920.0)
     );
     assert_eq!(
-        fit_to_free_space(&MID, &[row(0.0, 400.0), BOT], &W, &[]),
+        fit_to_free_space(&MID, &[row(0.0, 400.0), BOT], &[]),
         row(400.0, 1520.0)
     );
-    assert_eq!(fit_to_free_space(&MID, &[row(0.0, 640.0)], &W, &[BOT]), MID);
+    assert_eq!(fit_to_free_space(&MID, &[row(0.0, 640.0)], &[BOT]), MID);
     assert_eq!(
-        fit_to_free_space(&row(1280.0, 1280.0), &[row(0.0, 1500.0)], &W, &[]),
+        fit_to_free_space(&row(1280.0, 1280.0), &[row(0.0, 1500.0)], &[]),
         row(1500.0, 1060.0)
     );
     assert_eq!(
-        fit_to_free_space(&TOP, &[row(0.0, 700.0)], &W, &[MID, BOT]),
+        fit_to_free_space(&TOP, &[row(0.0, 700.0)], &[MID, BOT]),
         TOP
     );
-    assert_eq!(fit_to_free_space(&MID, &[row(0.0, 2000.0)], &W, &[]), MID);
+    assert_eq!(fit_to_free_space(&MID, &[row(0.0, 2000.0)], &[]), MID);
     assert_eq!(
-        fit_to_free_space(&MID, &[row(0.0, 610.0)], &W, &[BOT]),
+        fit_to_free_space(&MID, &[row(0.0, 610.0)], &[BOT]),
         row(610.0, 1310.0)
     );
+    assert_eq!(fit_to_free_space(&TOP, &[row(2200.0, 360.0)], &[MID]), TOP);
     assert_eq!(
-        fit_to_free_space(&TOP, &[row(2200.0, 360.0)], &W, &[MID]),
-        TOP
-    );
-    assert_eq!(
-        fit_to_free_space(&BOT, &[TOP, row(640.0, 1920.0)], &W, &[]),
+        fit_to_free_space(&BOT, &[TOP, row(640.0, 1920.0)], &[]),
         BOT
     );
     assert_eq!(

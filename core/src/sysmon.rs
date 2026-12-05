@@ -348,7 +348,7 @@ pub fn parse_cpu_stat(text: &str) -> Option<(i64, i64)> {
     if f.next()? != "cpu" {
         return None;
     }
-    let v: Vec<i64> = f.take(8).map(|x| x.parse().unwrap_or(0)).collect();
+    let v: Vec<i64> = f.take(8).map(|x| x.parse().ok()).collect::<Option<_>>()?;
     if v.len() < 8 {
         return None;
     }

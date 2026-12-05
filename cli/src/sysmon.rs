@@ -44,10 +44,12 @@ fn age_of(path: &Path, now_s: i64) -> i64 {
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        // lint-allow(result-to-default): a missing file counts as very old, that is the documented answer
         .map_or(999, |t| now_s - t.as_secs() as i64)
 }
 
 fn read(path: impl AsRef<Path>) -> Option<String> {
+    // lint-allow(swallowed-error): an unreadable state file reads as no sample
     fs::read_to_string(path).ok()
 }
 
@@ -59,6 +61,7 @@ fn read(path: impl AsRef<Path>) -> Option<String> {
 fn write_atomic(path: &Path, text: &str) {
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     if fs::write(&tmp, text).is_err() || fs::rename(&tmp, path).is_err() {
+        // lint-allow(drop-call-result): best effort cleanup of the temp file, the first error is the one reported
         let _ = fs::remove_file(&tmp);
     }
 }
@@ -92,6 +95,7 @@ pub fn run(args: &[String]) -> i32 {
         // the background fetch started by the panel
         Some("fetch") => {
             fetch_into(&dir.join("claude"));
+            // lint-allow(drop-call-result): a lock folder already gone is fine, the stale check clears the rest
             let _ = fs::remove_dir(dir.join("claude.lock"));
             0
         }
@@ -110,6 +114,7 @@ fn refresh(dir: &Path) {
     let (now_s, _) = now();
     if age_of(&usage, now_s) >= sm::USAGE_MIN_AGE_S && fs::create_dir(&lock).is_ok() {
         fetch_into(&usage);
+        // lint-allow(drop-call-result): a lock folder already gone is fine, the stale check clears the rest
         let _ = fs::remove_dir(&lock);
     }
 }
@@ -124,10 +129,12 @@ fn panel(dir: &Path) {
         && fs::create_dir(&lock).is_ok()
         && !spawn_fetch()
     {
+        // lint-allow(drop-call-result): a lock folder already gone is fine, the stale check clears the rest
         let _ = fs::remove_dir(&lock);
     }
     // clear a stale lock (e.g. after a crash)
     if lock.is_dir() && age_of(&lock, now_s) > sm::LOCK_STALE_S {
+        // lint-allow(drop-call-result): a lock folder already gone is fine, the stale check clears the rest
         let _ = fs::remove_dir(&lock);
     }
     let usage = read(&usage_path)
@@ -172,6 +179,7 @@ fn panel(dir: &Path) {
         refresh_cmd: sm::argos_bash(&exe),
         now: now_s,
     };
+    // lint-allow(drop-call-result): a closed pipe leaves nobody to tell
     let _ = std::io::stdout().write_all(sm::render(&snapshot).as_bytes());
 }
 
@@ -350,6 +358,7 @@ fn fetch() -> Result<String, Fail> {
     }
     let all = String::from_utf8_lossy(&out.stdout);
     let (body, code) = all.rsplit_once('\n').unwrap_or(("", &all));
+    // lint-allow(result-to-default): an unreadable status code is reported as HTTP0 just below
     let code: u32 = code.trim().parse().unwrap_or(0);
     if !(200..300).contains(&code) {
         return Err(Fail::Err(format!("HTTP{code}")));
@@ -363,7 +372,21 @@ mod tests {
 
     #[test]
     fn state_files_are_replaced_whole_and_leave_no_temp() {
-        let dir = std::env::temp_dir().join(format!("nero-sysmon-test-{}", std::process::id()));
+        struct Dir(PathBuf);
+        impl Drop for Dir {
+            fn drop(&mut self) {
+                if let Err(e) = fs::remove_dir_all(&self.0)
+                    && e.kind() != std::io::ErrorKind::NotFound
+                {
+                    eprintln!("cannot remove {}: {e}", self.0.display());
+                }
+            }
+        }
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let guard =
+            Dir(std::env::temp_dir().join(format!("nero-sysmon-test-{}-{n}", std::process::id())));
+        let dir = guard.0.clone();
         fs::create_dir_all(&dir).unwrap();
         let net = dir.join("net");
         write_atomic(&net, "1 2 3\n");
@@ -376,6 +399,5 @@ mod tests {
         assert_eq!(left, vec![std::ffi::OsString::from("net")]);
         // an unwritable target leaves no temp file behind
         write_atomic(&dir.join("gone/net"), "x");
-        fs::remove_dir_all(&dir).unwrap();
     }
 }

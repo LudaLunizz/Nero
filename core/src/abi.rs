@@ -22,6 +22,7 @@ type Res = Result<String, String>;
 
 fn arg<T: DeserializeOwned>(a: &[Value], i: usize, name: &str) -> Result<T, String> {
     let v = a.get(i).cloned().unwrap_or(Value::Null);
+    // lint-allow(flattened-error): the error is the text shown to the JS caller, there is no source to keep
     serde_json::from_value(v).map_err(|e| format!("argument {i} ({name}): {e}"))
 }
 
@@ -35,6 +36,7 @@ fn opt<T: DeserializeOwned>(a: &[Value], i: usize, name: &str, default: T) -> Re
 }
 
 fn ok<T: serde::Serialize>(v: T) -> Res {
+    // lint-allow(flattened-error): the error is the text shown to the JS caller, there is no source to keep
     serde_json::to_string(&v).map_err(|e| e.to_string())
 }
 
@@ -50,7 +52,7 @@ fn dispatch(f: &str, a: &[Value]) -> Res {
         "fitToFreeSpace" => ok(fs::fit_to_free_space(
             &arg(a, 0, "tile")?,
             &arg::<Vec<Rect>>(a, 1, "occupied")?,
-            &opt(a, 2, "workArea", Rect::new(0.0, 0.0, 0.0, 0.0))?,
+            // a[2] is the work area the JS caller still sends; the fit does not need it
             &opt::<Vec<Rect>>(a, 3, "vacantTiles", vec![])?,
         )),
         "touchingRects" => ok(fs::touching_rects(
@@ -331,6 +333,7 @@ fn check_chain(chain: &lg::Chain, n: usize) -> Result<(), String> {
 pub fn call(request: &[u8]) -> String {
     let res = (|| -> Res {
         let req: Value =
+            // lint-allow(flattened-error): the error is the text shown to the JS caller, there is no source to keep
             serde_json::from_slice(request).map_err(|e| format!("bad request: {e}"))?;
         let f = req
             .get("f")
