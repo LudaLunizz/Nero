@@ -34,7 +34,22 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.12
+## What's new in 0.2.13
+
+A cleanup release (#109, PR #110): the code linter (`cargo deslopfy`) now reports
+nothing in the core and the `nero` command, and nothing you use changes shape.
+
+- **`nero taskbar undo`** now reports an unreadable system-monitor script instead
+  of skipping it quietly; a script that is simply not there is still fine.
+- **Core:** the free-space fit no longer takes a work-area it never read (the
+  extensions may still send one, it is ignored), and a damaged line in
+  `/proc/stat` is skipped instead of counting as zero.
+- **Tests:** the command's tests use their own scratch folder and clean up after
+  themselves, also when a test fails.
+
+[Release notes 0.2.13](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.13)
+
+### In 0.2.12
 
 Two fixes from a code review (#105, PR #106):
 
@@ -220,7 +235,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.12.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.13.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
