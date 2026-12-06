@@ -34,7 +34,20 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.13
+## What's new in 0.2.14
+
+One look fix (#112, PR #113): the network speeds in the `nero sysmon` panel line
+now sit still.
+
+- **Download and upload** are both right-aligned in a fixed three-character slot,
+  so the readings next to them no longer shift when traffic starts or stops.
+- **Idle shows `0.0`** instead of `0`, the same shape as `0.4`.
+- **Even gaps:** two spaces before download, between the two speeds, and after
+  upload.
+
+[Release notes 0.2.14](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.14)
+
+### In 0.2.13
 
 A cleanup release (#109, PR #110): the code linter (`cargo deslopfy`) now reports
 nothing in the core and the `nero` command, and nothing you use changes shape.
@@ -235,7 +248,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.13.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.14.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
