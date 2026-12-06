@@ -146,7 +146,7 @@ fn panel(dir: &Path) {
     let net_path = dir.join("net");
     let (down, up) = match read_numbers(&net_path, 3) {
         Some(p) => sm::net_rates(now_ns - p[0], rx - p[1], tx - p[2]),
-        None => ("0".into(), "0".into()),
+        None => ("0.0".into(), "0.0".into()),
     };
     write_atomic(&net_path, &format!("{now_ns} {rx} {tx}\n"));
 

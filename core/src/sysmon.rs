@@ -323,10 +323,10 @@ pub fn parse_net_dev(text: &str) -> (i64, i64) {
     (rx, tx)
 }
 
-/// A speed in MB/s as the panel shows it: "0" below 0.05, one decimal below 10.
+/// A speed in MB/s as the panel shows it: one decimal below 10 ("0.0" when idle), so the width stays put.
 fn fmt_rate(x: f64) -> String {
     if x < 0.05 {
-        "0".into()
+        "0.0".into()
     } else if x < 10.0 {
         format!("{x:.1}")
     } else {
@@ -467,13 +467,13 @@ pub fn render(s: &Snapshot) -> String {
     let u = &s.usage;
     let mut out = String::new();
     out.push_str(&format!(
-        "<tt>{} {}  {} {}  {} {} {} {} {} {} {}</tt> | useMarkup=true\n",
+        "<tt>{} {}  {} {}  {}  {}  {} {} {} {} {}</tt> | useMarkup=true\n",
         ubar(u.sess),
         span(ucol(u.sess), &upct(u.sess)),
         ubar(u.week),
         span(ucol(u.week), &upct(u.week)),
-        span(RED, &format!("{:>4}", s.down)),
-        span(RED, &format!("{:<4}", s.up)),
+        span(RED, &format!("{:>3}", s.down)),
+        span(RED, &format!("{:>3}", s.up)),
         span(GREEN, ram_bar(s.ram_pct)),
         span(BLUE, &format!("{:>3}", s.cpu_temp)),
         span(BLUE, &format!("{:>3}", s.cpu_use)),
@@ -715,17 +715,17 @@ mod tests {
     #[test]
     fn speeds() {
         let mb = 1_048_576;
-        assert_eq!(net_rates(1_000_000_000, 0, 0), ("0".into(), "0".into()));
+        assert_eq!(net_rates(1_000_000_000, 0, 0), ("0.0".into(), "0.0".into()));
         assert_eq!(
             net_rates(1_000_000_000, mb * 3 / 2, mb * 25),
             ("1.5".into(), "25".into())
         );
         assert_eq!(
             net_rates(1_000_000_000, -5000, 10),
-            ("0".into(), "0".into())
+            ("0.0".into(), "0.0".into())
         );
         // no time passed: one nanosecond, a big number, no panic
-        assert_eq!(net_rates(0, 1, 0).1, "0");
+        assert_eq!(net_rates(0, 1, 0).1, "0.0");
         assert_eq!(net_rates(2_000_000_000, mb * 8, 0).0, "4.0");
     }
 
@@ -791,7 +791,7 @@ mod tests {
         Snapshot {
             usage,
             down: "1.5".into(),
-            up: "0".into(),
+            up: "0.0".into(),
             ram_pct: 25,
             cpu_temp: "45".into(),
             cpu_use: 7,
@@ -811,7 +811,7 @@ mod tests {
         assert!(first.starts_with("<tt>") && first.ends_with("</tt> | useMarkup=true"));
         // the tail, as the bash printf made it: DOWN UP RAM CPU°C CPU% GPU°C GPU%
         assert!(first.ends_with(
-            "<span color='#ff3b3b'> 1.5</span> <span color='#ff3b3b'>0   </span> <span color='#3bd13b'>▃</span> \
+            "<span color='#ff3b3b'>1.5</span>  <span color='#ff3b3b'>0.0</span>  <span color='#3bd13b'>▃</span> \
              <span color='#4a9bff'> 45</span> <span color='#4a9bff'>  7</span> <span color='#4a9bff'>  -</span> \
              <span color='#4a9bff'>  -</span></tt> | useMarkup=true"
         ), "{first}");
@@ -832,7 +832,7 @@ mod tests {
             "Session resets in 2h 59m   Week resets in 3d 15h\n",
             "Refresh usage (updated just now) | bash=/home/u/.local/bin/nero param1=sysmon param2=refresh terminal=false refresh=true\n",
             "Open usage page | href=https://claude.ai/settings/usage\n",
-            "Download: 1.5 MB/s   Upload: 0 MB/s\n",
+            "Download: 1.5 MB/s   Upload: 0.0 MB/s\n",
             "RAM used: 25%\n",
             "CPU: 7%   45°C\n",
             "GPU: -%   -°C\n",
