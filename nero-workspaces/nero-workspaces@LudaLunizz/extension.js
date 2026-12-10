@@ -586,7 +586,6 @@ export default class NeroWorkspaces extends Extension {
                 this._settings.set_string('saved-dtp-scroll', action);
                 s.set_string('scroll-panel-action', 'NOTHING');
             }
-            this._dtpIconAction = () => s.get_string('scroll-icon-action');
         }
         if (this._settings.get_string('saved-dtp-scroll') !== 'SWITCH_WORKSPACE')
             return; // the user picked another panel scroll action: leave it
@@ -596,7 +595,11 @@ export default class NeroWorkspaces extends Extension {
             if (!actor || monitor === undefined)
                 continue;
             const entry = {actor, ids: []};
-            entry.ids.push(actor.connect('scroll-event', (_a, event) => this._onPanelScroll(monitor, event)));
+            // Captured, not bubbled: Dash to Panel's app-icon strip stops every
+            // scroll over it, so a panel with app icons never saw the wheel.
+            entry.ids.push(actor.connect('captured-event', (_a, event) =>
+                event.type() === Clutter.EventType.SCROLL
+                    ? this._onPanelScroll(monitor, event) : Clutter.EVENT_PROPAGATE));
             // Dash to Panel destroys its panels when it rebuilds them (or is
             // switched off): a destroyed panel must not be touched again.
             entry.ids.push(actor.connect('destroy', () => {
@@ -652,8 +655,9 @@ export default class NeroWorkspaces extends Extension {
     }
 
     _onPanelScroll(monitor, event) {
-        const iconAction = this._dtpIconAction?.() ?? 'CYCLE_WINDOWS';
-        if (call('wsIgnoreScroll', this._actorChain(global.stage.get_event_actor(event)), iconAction))
+        // App icons switch the workspace too (the user's pick), so Dash to
+        // Panel's scroll-icon-action is not asked; its indicators still are.
+        if (call('wsIgnoreScroll', this._actorChain(global.stage.get_event_actor(event)), 'NOTHING'))
             return Clutter.EVENT_PROPAGATE;
         let delta;
         let discrete = false;
