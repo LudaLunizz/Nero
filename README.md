@@ -408,7 +408,8 @@ nero taskbar undo                         # put back what setup changed (setting
 Try changes in a nested shell so you don't have to relog every time:
 
 ```sh
-dbus-run-session -- gnome-shell --nested --wayland
+dbus-run-session -- gnome-shell --devkit --wayland    # GNOME 49 and newer
+dbus-run-session -- gnome-shell --nested --wayland    # GNOME 46 to 48
 ```
 
 Use a separate dconf profile so your real settings stay clean.
@@ -416,6 +417,10 @@ Use a separate dconf profile so your real settings stay clean.
 ---
 
 ## Settings
+
+keep-onscreen, nero-tiling and nero-workspaces have a settings window: open it
+from the Extensions app (nero-tiling also from its tray icon gear). nero-layout
+has none; use its gsettings keys.
 
 Every extension has gsettings keys for fine-tuning. The detailed reference for each
 one — password prompt placement, layout timing, workspace count, scroll cooldown,
@@ -427,7 +432,3 @@ touchpad speed, skip lists — is in the source under each extension's schemas.
 
 MIT for everything — the Rust core, keep-onscreen, nero-tiling, nero-layout,
 nero-workspaces, the CLI and the taskbar setup.
-
-Earlier releases (up to 0.2.15) shipped `tilingshell-patch/`, a GPL-3.0 patch for
-[Tiling Shell](https://github.com/domferr/tilingshell) by Domenico Ferraro. It is
-gone: nero-tiling replaces it and holds none of Tiling Shell's code.
