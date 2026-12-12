@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0215"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0216"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,7 +34,26 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.15
+## What's new in 0.2.16
+
+**nero-tiling joins Nero, and all of Nero is MIT now** (#118, #119, PR #120).
+
+- **nero-tiling:** tile layouts per monitor, written from scratch for Nero.
+  Ctrl + drag drops a window into that tile (add Alt to cover several), the
+  snap assistant at the top, edge snapping, Super + right-click fill, Ctrl
+  linked resize, Super + arrows, Super + R, a layout editor per screen, and a
+  settings window where every feature has its own switch. It imports your
+  layouts from Tiling Shell's settings once. See
+  [What's in the box](#2-nero-tiling).
+- **The Tiling Shell patch is gone.** nero-tiling replaces it, so Nero no
+  longer changes another project's extension and holds no GPL code. Switch
+  Tiling Shell off before you turn nero-tiling on.
+- **Zip and packages:** nero-tiling has its own release zip and is in the
+  `.deb` and `.rpm`.
+
+[Release notes 0.2.16](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.16)
+
+### In 0.2.15
 
 One fix (#115, PR #116): scrolling on the taskbar switches workspaces on every
 screen again.
@@ -274,13 +293,12 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.15.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.16.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
 
-The `nero` command is not zipped (nor, for now, nero-tiling): build those from
-source as below.
+The `nero` command is not zipped: build it from source as below.
 
 **As a package:** each release since 0.2.11 also has a `.deb` and an
 `.rpm` (check them against `SHA256SUMS-packages.txt`). One package holds the `nero`
