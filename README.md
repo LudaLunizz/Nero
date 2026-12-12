@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0216"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0217"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,7 +34,23 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.16
+## What's new in 0.2.17
+
+**The top band on your main screen goes full screen** (#122, #123, PR #124;
+#125, #126).
+
+- **A band, not a line:** on the main screen, drop a window anywhere in the
+  snap assistant's band at the top and it goes full screen like F11 (no bar,
+  no title bar). On the other screens the very top still maximizes.
+- **Right screen:** the window fills the screen under your pointer, not the
+  one its middle happened to be on.
+- **Help page** in nero-tiling's settings now lists the top-edge fill.
+- **README:** the nested-shell test line works on GNOME 49 and newer
+  (`--devkit`), and it says which parts have a settings window.
+
+[Release notes 0.2.17](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.17)
+
+### In 0.2.16
 
 **nero-tiling joins Nero, and all of Nero is MIT now** (#118, #119, PR #120).
 
@@ -294,7 +310,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.16.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.17.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
