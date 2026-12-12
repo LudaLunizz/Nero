@@ -204,7 +204,8 @@ thought it already did:
 - **No kidnapping.** Your other windows stay where they are. A new window goes
   into the first free tile (auto-tiling, can be switched off).
 - **Snap assistant and edges** — drag to the top for any tile of any layout, to
-  a screen edge for the tile there, to the very top to fill the screen.
+  a screen edge for the tile there, to the very top to fill the screen
+  (on the main screen: anywhere in the top band, as F11 full screen).
 - **Fluid drag preview** — a rounded shape that morphs to the largest open space
   around your pointer. Other windows are obstacles, not victims, and they set
   the columns: under a full-width window you get full width. Portrait screens
