@@ -208,6 +208,7 @@ export default class NeroTilingPrefs extends ExtensionPreferences {
         mouse.add(infoRow('Cover several tiles', 'Ctrl + drag, then Alt too'));
         mouse.add(infoRow('Snap into the tile at a screen edge', 'Drag to the edge'));
         mouse.add(infoRow('Snap assistant: any layout, any tile', 'Drag to the top'));
+        mouse.add(infoRow('Fill the screen (main screen: full screen, like F11)', 'Drag to the very top'));
         mouse.add(infoRow('Fill the empty space around a window', 'Super + right-click'));
         mouse.add(infoRow('Resize the windows next to it too', 'Ctrl + resize'));
         mouse.add(infoRow('Put a window in a tile of any layout', 'Right-click the title bar'));
