@@ -1,0 +1,129 @@
+.nero-tiling-tile {
+  /* only the drop target is accent (green); the other tiles stay neutral */
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 10px;
+}
+.nero-tiling-target {
+  background-color: st-transparentize(-st-accent-color, 0.57);
+  border: 2px solid -st-accent-color;
+  border-radius: 12px;
+}
+.nero-tiling-assistant {
+  background-color: rgba(30, 30, 34, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 14px;
+}
+.nero-tiling-mini {
+  background-color: rgba(255, 255, 255, 0.32);
+  border: 1px solid rgba(30, 30, 34, 0.92);
+  border-radius: 4px;
+}
+.nero-tiling-mini:hot {
+  background-color: -st-accent-color;
+}
+.nero-tiling-menu-tile:hover,
+.nero-tiling-menu-tile:focus {
+  background-color: -st-accent-color;
+}
+.nero-tiling-pick {
+  border-radius: 6px;
+  padding: 0;
+}
+.nero-tiling-pick:checked .nero-tiling-mini {
+  background-color: -st-accent-color;
+}
+.nero-tiling-pick:hover .nero-tiling-mini,
+.nero-tiling-pick:focus .nero-tiling-mini {
+  background-color: rgba(255, 255, 255, 0.55);
+}
+.nero-tiling-editor {
+  background-color: rgba(0, 0, 0, 0.25);
+}
+.nero-tiling-edit-tile {
+  background-color: st-transparentize(-st-accent-color, 0.55);
+  border: 1px solid -st-accent-color;
+}
+.nero-tiling-edit-size {
+  color: white;
+  font-weight: bold;
+  font-size: 13pt;
+}
+.nero-tiling-edit-handle {
+  background-color: rgba(240, 240, 240, 0.95);
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  border-radius: 4px;
+}
+.nero-tiling-edit-preview {
+  background-color: rgba(255, 255, 255, 0.35);
+}
+.nero-tiling-edit-line {
+  background-color: -st-accent-color;
+  border-radius: 3px;
+}
+.nero-tiling-edit-hint {
+  background-color: rgba(0, 0, 0, 0.85);
+  color: white;
+  padding: 8px 16px;
+  border-radius: 12px;
+  font-size: 13pt;
+}
+.nero-tiling-help,
+.nero-tiling-picker {
+  background-color: rgba(54, 54, 58, 0.98);
+  color: white;
+  padding: 24px;
+  border-radius: 16px;
+  spacing: 14px;
+}
+.nero-tiling-help-title {
+  font-weight: bold;
+  font-size: 15pt;
+}
+.nero-tiling-help-row {
+  spacing: 2px;
+}
+.nero-tiling-keycap {
+  background-color: rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  padding: 3px 10px;
+  font-family: monospace;
+  font-weight: bold;
+  icon-size: 16px;
+}
+.nero-tiling-button {
+  background-color: rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 9px 18px;
+  font-weight: bold;
+}
+.nero-tiling-button:hover,
+.nero-tiling-button:focus {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+.nero-tiling-menu-buttons {
+  spacing: 8px;
+}
+.nero-tiling-picker-row {
+  spacing: 20px;
+}
+.nero-tiling-picker-entry {
+  spacing: 6px;
+}
+.nero-tiling-picker-pic {
+  padding: 4px;
+  background-color: rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+}
+.nero-tiling-picker-tools {
+  spacing: 2px;
+}
+.nero-tiling-round-button {
+  border-radius: 99px;
+  padding: 5px;
+  background-color: rgba(255, 255, 255, 0.08);
+}
+.nero-tiling-round-button:hover,
+.nero-tiling-round-button:focus {
+  background-color: rgba(255, 255, 255, 0.2);
+}

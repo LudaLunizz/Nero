@@ -1,0 +1,8 @@
+{
+  "uuid": "nero-tiling@LudaLunizz",
+  "name": "Nero Tiling",
+  "description": "Per-monitor tile layouts and auto-tiling. Part of Nero, MIT.",
+  "shell-version": ["46", "47", "48", "49", "50"],
+  "version": 1,
+  "settings-schema": "org.gnome.shell.extensions.nero-tiling"
+}

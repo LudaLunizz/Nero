@@ -154,7 +154,7 @@ bugs are gone:
 ## What's in the box
 
 <p align="center">
-  <img src="docs/parts.png" width="860" alt="The five parts of Nero (keep-onscreen, tilingshell-patch, nero-layout, nero-workspaces, taskbar) on one Rust core">
+  <img src="docs/parts.png" width="860" alt="The five parts of Nero (keep-onscreen, nero-tiling, nero-layout, nero-workspaces, taskbar) on one Rust core">
 </p>
 
 ### 1. keep-onscreen
@@ -170,18 +170,22 @@ first frame, nudges if needed, and never touches the window again.
 Also lets you pin password prompts to one specific monitor and kill that annoying
 dark overlay GNOME puts on every screen while a prompt is open.
 
-### 2. Tiling Shell patch
+### 2. nero-tiling
 
 <p align="center">
-  <img src="docs/tiling.png" width="860" alt="Six changes to Tiling Shell 18.0: exact placement, fluid drag preview, fill free space, Ctrl-linked resize, keep in work area, layout editor keys">
+  <img src="docs/tiling.png" width="860" alt="Nero Tiling: exact placement, fluid drag preview, fill free space, Ctrl-linked resize, keep in work area, layout editor keys">
 </p>
 
-A patch set for [Tiling Shell](https://github.com/domferr/tilingshell) 18.0 that
-makes tiling behave like you thought it already did:
+Tile layouts per monitor, written for Nero from scratch (it replaces the old
+Tiling Shell patch, so all of Nero is MIT now). Tiling that behaves like you
+thought it already did:
 
-- **Drop a window, get that tile.** Not a rearrangement. Not a suggestion. That tile.
-- **No kidnapping.** Tiling Shell likes to grab your other windows and slide them
-  into empty frames. That's off.
+- **Drop a window, get that tile.** Ctrl + drag. Not a rearrangement. Not a
+  suggestion. That tile. Add Alt to cover several tiles.
+- **No kidnapping.** Your other windows stay where they are. A new window goes
+  into the first free tile (auto-tiling, can be switched off).
+- **Snap assistant and edges** — drag to the top for any tile of any layout, to
+  a screen edge for the tile there, to the very top to fill the screen.
 - **Fluid drag preview** — a rounded shape that morphs to the largest open space
   around your pointer. Other windows are obstacles, not victims, and they set
   the columns: under a full-width window you get full width. Portrait screens
@@ -191,7 +195,14 @@ makes tiling behave like you thought it already did:
 - **Ctrl-linked resize** — grab an edge while holding Ctrl and every window
   touching that edge moves with it. The whole row breathes together.
 - **Layout editor per screen** — Tab switches monitors. Finally. Esc backs out
-  one step at a time.
+  one step at a time. Layouts live in the tray icon.
+- **Keys and menus** — Super + arrows moves to the next tile (past the last one,
+  the next screen); Super + R puts a screen's windows back into its layout. The
+  taskbar right-click menu moves an app to another screen, or keeps it there.
+
+Every feature has a switch in its settings window (tray icon gear), plus a Help
+page with every mouse and keyboard action. On first start it imports your
+layouts from Tiling Shell's settings, if you had those. Don't run both at once.
 
 ### 3. nero-layout
 
@@ -250,7 +261,7 @@ go and carry out what comes back.
 
 No daemon. No D-Bus. Synchronous, in-process, and a Rust panic becomes a JS
 exception instead of crashing your desktop. If the core is missing or broken, the
-extensions fall back to what GNOME and Tiling Shell do on their own: a password
+extensions fall back to what GNOME does on its own: a password
 prompt still opens, a drag still drops.
 
 The goal: every decision in Rust, JS only as the GNOME glue.
@@ -268,12 +279,12 @@ gnome-extensions install --force nero-layout@LudaLunizz.v0.2.15.shell-extension.
 gnome-extensions enable nero-layout@LudaLunizz
 ```
 
-The Tiling Shell patch and the `nero` command are not zipped: build those from
+The `nero` command is not zipped (nor, for now, nero-tiling): build those from
 source as below.
 
 **As a package:** each release since 0.2.11 also has a `.deb` and an
 `.rpm` (check them against `SHA256SUMS-packages.txt`). One package holds the `nero`
-command and keep-onscreen, nero-layout and nero-workspaces, installed for every
+command and keep-onscreen, nero-tiling, nero-layout and nero-workspaces, installed for every
 user in `/usr/share/gnome-shell/extensions`. It needs GNOME Shell 46 or newer
 (Ubuntu 24.04, Fedora 40, or newer).
 
@@ -285,7 +296,7 @@ gnome-extensions enable nero-layout@LudaLunizz
 ```
 
 The taskbar extension stays out of the package, because `nero taskbar setup`
-puts it in for you. The Tiling Shell patch isn't in it either. A copy in
+puts it in for you. A copy in
 `~/.local/share/gnome-shell/extensions` (from a zip or from source) wins over the
 packaged one. To build the packages yourself, run `packaging/build-packages.sh`
 (needs `dpkg-deb` and/or `rpmbuild`). There's no Flatpak: GNOME Shell only loads
@@ -313,17 +324,16 @@ gnome-extensions enable nero-keep-onscreen@LudaLunizz
 </details>
 
 <details>
-<summary><b>Tiling Shell patch</b></summary>
+<summary><b>nero-tiling</b></summary>
 
 ```sh
-./tilingshell-patch/apply.sh              # downloads Tiling Shell 18.0, patches it
+./core/build.sh
 ./tests/run.sh                            # logic tests (needs gjs)
-./tilingshell-patch/apply.sh --install    # replaces your installed Tiling Shell
-# log out and back in
+cp -r nero-tiling/nero-tiling@LudaLunizz ~/.local/share/gnome-shell/extensions/
+glib-compile-schemas ~/.local/share/gnome-shell/extensions/nero-tiling@LudaLunizz/schemas
+# log out, log back in, then (switch Tiling Shell off first if you have it):
+gnome-extensions enable nero-tiling@LudaLunizz
 ```
-
-An update from extensions.gnome.org overwrites the patch — run `apply.sh --install`
-again.
 
 </details>
 
@@ -396,9 +406,9 @@ touchpad speed, skip lists — is in the source under each extension's schemas.
 
 ## License
 
-MIT for everything — the Rust core, keep-onscreen, nero-layout, nero-workspaces,
-the CLI and the taskbar setup.
+MIT for everything — the Rust core, keep-onscreen, nero-tiling, nero-layout,
+nero-workspaces, the CLI and the taskbar setup.
 
-The one exception: `tilingshell-patch/` is a derivative of
-[Tiling Shell](https://github.com/domferr/tilingshell) by Domenico Ferraro and
-stays GPL-3.0, like Tiling Shell itself.
+Earlier releases (up to 0.2.15) shipped `tilingshell-patch/`, a GPL-3.0 patch for
+[Tiling Shell](https://github.com/domferr/tilingshell) by Domenico Ferraro. It is
+gone: nero-tiling replaces it and holds none of Tiling Shell's code.

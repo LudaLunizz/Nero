@@ -9,15 +9,12 @@ commands; the [README](README.md) says what Nero does.
 |---|---|
 | `core/` | the Rust core: all placement logic, built to WebAssembly (`core/build.sh`); `core/js/nero.js` loads it in GNOME Shell |
 | `keep-onscreen/` | standalone GNOME Shell extension (JS shell around the core's `fitToWorkArea`) |
-| `tilingshell-patch/tilingshell-18.0.patch` | the patch set against Tiling Shell 18.0 |
-| `tilingshell-patch/apply.sh` | downloads 18.0 (sha256-checked), patches into `build/`, `--install` copies it over your installed copy |
-| `tests/` | logic tests through the JS wrappers into the wasm core |
+| `nero-tiling/` | standalone GNOME Shell extension: tile layouts per monitor (`logic.js` + the core) |
+| `tests/` | GJS tests: Nero Tiling's logic, the loader, the Registry |
 
-Needs: `curl`, `unzip`, `patch`, `glib-compile-schemas`, `gjs`, `node` (syntax check only) and Rust
+Needs: `glib-compile-schemas`, `gjs`, `node` (syntax check only) and Rust
 with `rustup target add wasm32-unknown-unknown`. Placement logic goes in `core/src/` (with a test
 in `core/tests/`); the JS files only wire GNOME Shell to it.
-To change the patch: edit files in `build/tilingshell@ferrarodomenico.com/`, then regenerate the patch with
-`diff -ruN` against a fresh unzip of the 18.0 release (leave `metadata.json`, `schemas/gschemas.compiled`, `utils/nero.js` and `utils/nero_core.wasm` out).
 
 ## Before you open a pull request
 
@@ -25,7 +22,7 @@ These are what CI runs (`.github/workflows/`):
 
 ```sh
 (cd core && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
-./tilingshell-patch/apply.sh
+./core/build.sh
 ./tests/run.sh
 node --check keep-onscreen/nero-keep-onscreen@LudaLunizz/extension.js
 ```
