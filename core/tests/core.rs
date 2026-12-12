@@ -310,14 +310,18 @@ fn json_boundary() {
         abi::call(br#"{"f":"koFit","a":[{"windowType":"NORMAL","monitor":0,"frame":{"x":-5,"y":0,"width":10,"height":10},"workArea":{"x":0,"y":0,"width":100,"height":100},"maximized":false,"fullscreen":false}]}"#),
         r#"{"ok":{"x":0.0,"y":0.0,"width":10.0,"height":10.0}}"#
     );
-    // defaults: touchingRects without tol uses 10
-    assert_eq!(abi::call(br#"{"f":"touchingRects","a":[{"x":0,"y":0,"width":10,"height":10},[{"x":15,"y":0,"width":10,"height":10}]]}"#), r#"{"ok":[0]}"#);
+    // defaults: growIntoFreeSpace without tol uses 10
+    let grow = |tol: &str| {
+        abi::call(format!(r#"{{"f":"growIntoFreeSpace","a":[{{"x":0,"y":0,"width":10,"height":10}},[{{"x":15,"y":0,"width":10,"height":10}}],{{"x":0,"y":0,"width":100,"height":100}}{tol}]}}"#).as_bytes())
+    };
+    assert_eq!(grow(""), grow(",10.0"));
+    assert_ne!(grow(",10.0"), grow(",1.0"));
     assert!(abi::call(br#"{"f":"nope","a":[]}"#).starts_with(r#"{"err":"#));
     assert_eq!(
         abi::call(br#"{"f":"version","a":[]}"#),
         format!(r#"{{"ok":"{}"}}"#, env!("CARGO_PKG_VERSION"))
     );
-    assert!(abi::call(br#"{"f":"isTileVacant","a":[1]}"#).starts_with(r#"{"err":"argument 0"#));
+    assert!(abi::call(br#"{"f":"fitToFreeSpace","a":[1]}"#).starts_with(r#"{"err":"argument 0"#));
     assert!(abi::call(b"not json").starts_with(r#"{"err":"bad request"#));
     // a chain pointing at a tile that does not exist is an error, not a panic
     let bad = br#"{"f":"toggleChain","a":[[],{"vertical":true,"c":0.5,"from":0,"to":1,"segments":[{"prev":[3],"next":[],"from":0,"to":1}]}]}"#;

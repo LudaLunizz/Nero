@@ -20,15 +20,12 @@ Only the latest release (or the latest `main`, while there is no release) gets s
 
 ## What is in scope
 
-- Both parts run inside GNOME Shell with its full rights over every window, so a bug can affect the whole session.
-- `apply.sh` downloads the upstream Tiling Shell 18.0 zip from GitHub and refuses it if the sha256 does not match; `--install` replaces files in your extensions folder (old copy kept).
+- All parts run inside GNOME Shell with its full rights over every window, so a bug can affect the whole session.
 - Nothing reads credentials or talks to the network at runtime.
 
 ## What is not a vulnerability by itself
 
 - Windows being moved or resized: that is what it does.
-- Problems in upstream Tiling Shell that the patch does not touch: report those to [domferr/tilingshell](https://github.com/domferr/tilingshell).
-- An extension update from extensions.gnome.org overwriting the patch.
 
 ## Disclosure
 

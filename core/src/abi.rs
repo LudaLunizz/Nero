@@ -45,20 +45,11 @@ fn dispatch(f: &str, a: &[Value]) -> Res {
         // The version of this build; nero.js compares it with the one core/build.sh
         // stamped into it, so a wasm and a loader from different builds are caught.
         "version" => ok(env!("CARGO_PKG_VERSION")),
-        "isTileVacant" => ok(fs::is_tile_vacant(
-            &arg(a, 0, "tile")?,
-            &arg::<Vec<Rect>>(a, 1, "occupied")?,
-        )),
         "fitToFreeSpace" => ok(fs::fit_to_free_space(
             &arg(a, 0, "tile")?,
             &arg::<Vec<Rect>>(a, 1, "occupied")?,
             // a[2] is the work area the JS caller still sends; the fit does not need it
             &opt::<Vec<Rect>>(a, 3, "vacantTiles", vec![])?,
-        )),
-        "touchingRects" => ok(fs::touching_rects(
-            &arg(a, 0, "rect")?,
-            &arg::<Vec<Rect>>(a, 1, "rects")?,
-            opt(a, 2, "tol", 10.0)?,
         )),
         "freeTiles" => ok(fs::free_tiles(
             &arg::<Vec<Rect>>(a, 0, "tiles")?,
@@ -70,11 +61,6 @@ fn dispatch(f: &str, a: &[Value]) -> Res {
             &arg(a, 2, "area")?,
             opt(a, 3, "tol", 10.0)?,
         )),
-        "openSpaceAt" => ok(fs::open_space_at(
-            arg::<Point>(a, 0, "p")?,
-            &arg::<Vec<Rect>>(a, 1, "obstacles")?,
-            &arg(a, 2, "area")?,
-        )),
         "fluidShape" => ok(fs::fluid_shape(
             &arg::<Vec<Rect>>(a, 0, "tiles")?,
             &arg::<Vec<Rect>>(a, 1, "obstacles")?,
@@ -82,7 +68,6 @@ fn dispatch(f: &str, a: &[Value]) -> Res {
             arg::<Point>(a, 3, "p")?,
             opt(a, 4, "minSize", 0.33)?,
         )),
-        "findChains" => ok(lg::find_chains(&arg::<Vec<lg::Tile>>(a, 0, "tiles")?)),
         "pickChain" => ok(lg::pick_chain(
             &arg::<Vec<lg::Tile>>(a, 0, "tiles")?,
             arg(a, 1, "nx")?,
@@ -113,19 +98,6 @@ fn dispatch(f: &str, a: &[Value]) -> Res {
                 groups: tiles.into_iter().map(|t| t.groups).collect(),
             })
         }
-        "groupLine" => ok(lg::group_line(&arg::<Vec<lg::Tile>>(a, 0, "groupTiles")?)),
-        "isAdjacent" => ok(resize::is_adjacent(
-            &arg(a, 0, "w")?,
-            &arg(a, 1, "o")?,
-            arg(a, 2, "side")?,
-            arg(a, 3, "reach")?,
-        )),
-        "isCollinear" => ok(resize::is_collinear(
-            &arg(a, 0, "w")?,
-            &arg(a, 1, "o")?,
-            arg(a, 2, "side")?,
-            arg(a, 3, "reach")?,
-        )),
         "linkedRect" => ok(resize::linked_rect(
             &arg(a, 0, "start")?,
             &arg(a, 1, "delta")?,
@@ -134,20 +106,6 @@ fn dispatch(f: &str, a: &[Value]) -> Res {
             opt(a, 4, "dragH", None)?,
             opt(a, 5, "dragV", None)?,
             opt(a, 6, "min", resize::MinSize::default())?,
-        )),
-        "linkedMin" => ok(resize::linked_min(
-            &arg(a, 0, "start")?,
-            &arg(a, 1, "actual")?,
-            opt(a, 2, "h", None)?,
-            opt(a, 3, "v", None)?,
-            opt(a, 4, "min", resize::MinSize::default())?,
-        )),
-        "clampEdge" => ok(resize::clamp_edge(
-            &arg(a, 0, "start")?,
-            &arg(a, 1, "now")?,
-            arg(a, 2, "side")?,
-            &arg::<Vec<(Rect, Rect)>>(a, 3, "partners")?,
-            arg(a, 4, "reach")?,
         )),
         "fitToWorkArea" => ok(crate::fit::fit_to_work_area(
             &arg(a, 0, "frame")?,

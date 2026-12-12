@@ -3,7 +3,7 @@
 // stays in the dispatch for ever. This test reads both sides and compares them:
 //   - core side: the arms of `fn dispatch` in src/abi.rs
 //   - JS side: every call("name", ...) in the extensions, the loader and the
-//     added lines of the Tiling Shell patch, plus the loader's own run(e, "version", ...)
+//     Nero Tiling, plus the loader's own run(e, "version", ...)
 // Both sets must be found (a scanner that finds nothing would pass anything).
 use std::collections::BTreeSet;
 use std::fs;
@@ -86,26 +86,21 @@ fn js_names(js: &str) -> (BTreeSet<String>, usize) {
     (names, not_literal)
 }
 
-/// The added lines of a patch, without the leading '+'.
-fn added_lines(patch: &str) -> String {
-    patch
-        .lines()
-        .filter(|l| l.starts_with('+') && !l.starts_with("+++"))
-        .map(|l| &l[1..])
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 /// The JS files that call the core. The per-extension copies of nero.js and
 /// helpers.js are build outputs: core/js has the sources.
 fn js_sources() -> Vec<(String, String)> {
     let root = root();
     let mut out = vec![];
-    let mut read = |path: PathBuf, label: String, patch: bool| {
+    let mut read = |path: PathBuf, label: String| {
         let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        out.push((label, if patch { added_lines(&text) } else { text }));
+        out.push((label, text));
     };
-    for ext in ["keep-onscreen", "nero-layout", "nero-workspaces"] {
+    for ext in [
+        "keep-onscreen",
+        "nero-layout",
+        "nero-workspaces",
+        "nero-tiling",
+    ] {
         for dir in fs::read_dir(root.join(ext)).unwrap().flatten() {
             if !dir.path().is_dir() {
                 continue;
@@ -113,21 +108,12 @@ fn js_sources() -> Vec<(String, String)> {
             for f in fs::read_dir(dir.path()).unwrap().flatten() {
                 let name = f.file_name().to_string_lossy().to_string();
                 if name.ends_with(".js") && name != "nero.js" && name != "helpers.js" {
-                    read(f.path(), format!("{ext}/{name}"), false);
+                    read(f.path(), format!("{ext}/{name}"));
                 }
             }
         }
     }
-    read(
-        root.join("core/js/nero.js"),
-        "core/js/nero.js".into(),
-        false,
-    );
-    read(
-        root.join("tilingshell-patch/tilingshell-18.0.patch"),
-        "tilingshell-patch (added lines)".into(),
-        true,
-    );
+    read(root.join("core/js/nero.js"), "core/js/nero.js".into());
     out
 }
 
@@ -146,10 +132,6 @@ fn scanner_reads_the_forms_the_js_uses() {
     assert_eq!(
         dispatch_names(abi).into_iter().collect::<Vec<_>>(),
         ["one", "two"]
-    );
-    assert_eq!(
-        added_lines("--- a\n+++ b\n context\n-gone\n+call('p')\n"),
-        "call('p')"
     );
 }
 

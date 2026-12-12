@@ -8,12 +8,12 @@
 #   packaging/build-packages.sh deb        only the .deb (needs dpkg-deb)
 #   packaging/build-packages.sh rpm        only the .rpm (needs rpmbuild)
 #
-# Each package holds the nero command (/usr/bin/nero) and the three extensions
+# Each package holds the nero command (/usr/bin/nero) and the four extensions
 # that use the Rust core, system-wide in /usr/share/gnome-shell/extensions:
-#   nero-keep-onscreen@LudaLunizz, nero-layout@LudaLunizz, nero-workspaces@LudaLunizz
+#   nero-keep-onscreen@LudaLunizz, nero-layout@LudaLunizz, nero-workspaces@LudaLunizz,
+#   nero-tiling@LudaLunizz
 # Not in it: nero-argos-split (the nero taskbar command puts that one in your
-# home folder and takes it out again on undo) and the Tiling Shell patch (it
-# changes another project's extension; see tilingshell-patch/).
+# home folder and takes it out again on undo).
 #
 # Needs Rust with the wasm32-unknown-unknown target, glib-compile-schemas
 # (libglib2.0-bin / glib2) and objdump (binutils).
@@ -39,9 +39,10 @@ case "$(uname -m)" in
   *) echo "no package architecture known for $(uname -m)" >&2; exit 1 ;;
 esac
 
-EXTS=(keep-onscreen/nero-keep-onscreen@LudaLunizz nero-layout/nero-layout@LudaLunizz nero-workspaces/nero-workspaces@LudaLunizz)
+EXTS=(keep-onscreen/nero-keep-onscreen@LudaLunizz nero-layout/nero-layout@LudaLunizz nero-workspaces/nero-workspaces@LudaLunizz nero-tiling/nero-tiling@LudaLunizz)
 SUMMARY="Window manager parts for GNOME Shell"
-DESCRIPTION="Nero keeps windows on screen, puts every app window back where it was
+DESCRIPTION="Nero tiles windows into per-monitor layouts, keeps windows on screen, puts
+every app window back where it was
 after a login, and adds workspace tools, as GNOME Shell extensions with their
 decisions made in a Rust core. Also holds the nero command."
 
@@ -62,11 +63,13 @@ for src in "${EXTS[@]}"; do
   uuid="$(basename "$src")"
   dest="$TREE/usr/share/gnome-shell/extensions/$uuid"
   for f in nero.js nero_core.wasm helpers.js metadata.json extension.js; do
+    [ "$f" = helpers.js ] && [ "$uuid" = nero-tiling@LudaLunizz ] && continue  # Nero Tiling does not use helpers.js
     [ -f "$src/$f" ] || { echo "missing $src/$f" >&2; exit 1; }
   done
   mkdir -p "$dest/schemas"
-  # the same files as the release zip: every .js, metadata.json, the wasm, the schema
+  # the same files as the release zip: every .js, metadata.json, the wasm, the schema, a stylesheet
   install -m644 "$src"/*.js "$src/metadata.json" "$src/nero_core.wasm" "$dest/"
+  if [ -f "$src/stylesheet.css" ]; then install -m644 "$src/stylesheet.css" "$dest/"; fi
   install -m644 "$src"/schemas/*.gschema.xml "$dest/schemas/"
   glib-compile-schemas --strict "$dest/schemas"
   chmod 644 "$dest/schemas/gschemas.compiled"

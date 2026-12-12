@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.nero-tiling" path="/org/gnome/shell/extensions/nero-tiling/">
+    <key name="layouts-json" type="s">
+      <default>''</default>
+      <summary>Layouts as JSON: [{id, tiles: [{x, y, width, height, groups}]}], tile values are shares (0..1) of the work area</summary>
+    </key>
+    <key name="selected-layouts" type="aas">
+      <default>[]</default>
+      <summary>Layout id per workspace (outer) and monitor (inner)</summary>
+    </key>
+    <key name="enable-autotiling" type="b">
+      <default>true</default>
+      <summary>Put every new window in the first free tile of its monitor's layout</summary>
+    </key>
+    <key name="inner-gaps" type="u">
+      <default>0</default>
+      <summary>Pixels between tiles</summary>
+    </key>
+    <key name="outer-gaps" type="u">
+      <default>0</default>
+      <summary>Pixels between tiles and the screen edge</summary>
+    </key>
+    <key name="move-window-left" type="as">
+      <default>['&lt;Super&gt;Left']</default>
+      <summary>Move the focused window to the next tile left (or the next monitor)</summary>
+    </key>
+    <key name="move-window-right" type="as">
+      <default>['&lt;Super&gt;Right']</default>
+      <summary>Move the focused window to the next tile right (or the next monitor)</summary>
+    </key>
+    <key name="move-window-up" type="as">
+      <default>['&lt;Super&gt;Up']</default>
+      <summary>Move the focused window to the next tile up (or the next monitor)</summary>
+    </key>
+    <key name="move-window-down" type="as">
+      <default>['&lt;Super&gt;Down']</default>
+      <summary>Move the focused window to the next tile down (or the next monitor)</summary>
+    </key>
+    <key name="retile-monitor" type="as">
+      <default>['&lt;Super&gt;r']</default>
+      <summary>Put the windows on the monitor under the pointer back into that monitor's layout</summary>
+    </key>
+    <key name="ctrl-drag-tiling" type="b">
+      <default>true</default>
+      <summary>Ctrl-drag shows the layout and drops the window into the free space or tile under the pointer</summary>
+    </key>
+    <key name="span-tiles" type="b">
+      <default>true</default>
+      <summary>While Ctrl-dragging, Alt as well spans the window over several tiles</summary>
+    </key>
+    <key name="restore-original-size" type="b">
+      <default>true</default>
+      <summary>A tiled window gets its old size back when you drag it out</summary>
+    </key>
+    <key name="screen-edges" type="b">
+      <default>true</default>
+      <summary>A plain drag to a screen edge snaps into the layout tile at that spot</summary>
+    </key>
+    <key name="top-edge-maximize" type="b">
+      <default>true</default>
+      <summary>A plain drag to the very top of a screen, beside the snap assistant, fills the whole screen</summary>
+    </key>
+    <key name="snap-assistant" type="b">
+      <default>true</default>
+      <summary>A drag to the top of a screen shows every layout; drop on a small tile</summary>
+    </key>
+    <key name="linked-resize" type="b">
+      <default>true</default>
+      <summary>Resizing with Ctrl held moves the edges of the windows next to it along</summary>
+    </key>
+    <key name="fill-free-space" type="b">
+      <default>true</default>
+      <summary>Super+right-click on a window grows it into the empty space around it</summary>
+    </key>
+    <key name="window-menu" type="b">
+      <default>true</default>
+      <summary>The window menu shows every layout as small tiles and Fill free space</summary>
+    </key>
+    <key name="keep-in-screen" type="b">
+      <default>true</default>
+      <summary>A window that cannot shrink to its tile goes to the tile corner, inside the screen</summary>
+    </key>
+    <key name="show-indicator" type="b">
+      <default>true</default>
+      <summary>Show the tray icon (layout per screen, Edit Layouts, New Layout, Settings)</summary>
+    </key>
+    <key name="taskbar-menu" type="b">
+      <default>true</default>
+      <summary>The taskbar right-click menu has Move to screen N and Always open on this screen</summary>
+    </key>
+    <key name="alt-tab-wheel" type="b">
+      <default>true</default>
+      <summary>Mouse wheel in Alt-Tab: up = next window (right), down = previous (left)</summary>
+    </key>
+    <key name="snap-assistant-distance" type="u">
+      <range min="10" max="300"/>
+      <default>54</default>
+      <summary>Pixels from the top of a screen where a drag opens the snap assistant</summary>
+    </key>
+    <key name="app-screens" type="a{ss}">
+      <default>{}</default>
+      <summary>App id to monitor connector: new windows of that app open on that monitor (taskbar menu, Always open on this screen)</summary>
+    </key>
+    <key name="overridden" type="s">
+      <default>'{}'</default>
+      <summary>GNOME settings Nero Tiling changed while on, with their old values (put back on disable, kept over a crash)</summary>
+    </key>
+  </schema>
+</schemalist>

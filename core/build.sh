@@ -4,9 +4,9 @@
 #   keep-onscreen/nero-keep-onscreen@LudaLunizz/
 #   nero-layout/nero-layout@LudaLunizz/
 #   nero-workspaces/nero-workspaces@LudaLunizz/
-#   build/tilingshell@ferrarodomenico.com/utils/   (when apply.sh has made it)
+#   nero-tiling/nero-tiling@LudaLunizz/            (core files only, no helpers.js)
 # The loader (nero.js) is stamped with the core's version; it refuses to run next
-# to a wasm of another version. The three extension directories also get
+# to a wasm of another version. The other extension directories also get
 # helpers.js (shared GNOME Shell helpers).
 #
 #   core/build.sh                 build and install the copies
@@ -34,7 +34,7 @@ cp "$WASM" "$STAGE/nero_core.wasm"
 cp js/helpers.js "$STAGE/helpers.js"
 
 EXT_DIRS=(../keep-onscreen/nero-keep-onscreen@LudaLunizz ../nero-layout/nero-layout@LudaLunizz ../nero-workspaces/nero-workspaces@LudaLunizz)
-TS_DIR=../build/tilingshell@ferrarodomenico.com/utils
+TS_DIR=../nero-tiling/nero-tiling@LudaLunizz
 
 if [ "$MODE" = install ]; then
   for dest in "${EXT_DIRS[@]}" "$TS_DIR"; do
@@ -48,13 +48,12 @@ if [ "$MODE" = install ]; then
 fi
 
 # --check: compare every copy with the fresh build. The repo's own directories
-# are skipped when absent (build/ exists only after apply.sh); a directory named
-# on the command line must exist. A directory without helpers.js (the patched
-# Tiling Shell) is only compared on the two core files.
+# are skipped when absent; a directory named on the command line must exist.
+# Nero Tiling (no helpers.js) is only compared on the two core files.
 bad=0
 check_dir() {
   local dest=$1 files=(nero_core.wasm nero.js helpers.js) f
-  case "$dest" in "$TS_DIR"|*/tilingshell@*) files=(nero_core.wasm nero.js) ;; esac
+  case "$dest" in "$TS_DIR"|*/nero-tiling@*) files=(nero_core.wasm nero.js) ;; esac
   for f in "${files[@]}"; do
     if [ ! -f "$dest/$f" ]; then echo "MISSING  $dest/$f"; bad=1
     elif ! cmp -s "$STAGE/$f" "$dest/$f"; then echo "DIFFERS  $dest/$f (not from this build, version $VERSION)"; bad=1

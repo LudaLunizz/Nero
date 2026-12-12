@@ -15,3 +15,6 @@ nero-workspaces/nero-workspaces@LudaLunizz/nero_core.wasm
 nero-workspaces/nero-workspaces@LudaLunizz/schemas/gschemas.compiled
 taskbar/nero-argos-split@LudaLunizz/schemas/gschemas.compiled
 dist/
+nero-tiling/nero-tiling@LudaLunizz/nero.js
+nero-tiling/nero-tiling@LudaLunizz/nero_core.wasm
+nero-tiling/nero-tiling@LudaLunizz/schemas/gschemas.compiled
