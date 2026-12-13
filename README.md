@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0218"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0219"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,7 +34,21 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.18
+## What's new in 0.2.19
+
+**Layouts per screen, and the eye where you want it** (#131, PR #132; #133, PR #134).
+
+- **Layouts per screen:** in Edit Layouts, the screen numbers under a layout
+  pick which screens offer it. Tall layouts on the vertical screens, wide ones
+  on the horizontal ones; the tray, the snap assistant and the window menu show
+  each screen only its own.
+- **The notes eye on your screen:** with Dash to Panel the eye sits between the
+  clock and the system menu, on the screen you name in nero-notes' settings
+  (a connector like DP-1; empty = the main panel).
+
+[Release notes 0.2.19](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.19)
+
+### In 0.2.18
 
 **Sticky notes move into Nero** (#128, PR #129).
 
@@ -355,7 +369,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.18.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.19.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
