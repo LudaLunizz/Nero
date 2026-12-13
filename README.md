@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0217"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0218"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,7 +34,25 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.17
+## What's new in 0.2.18
+
+**Sticky notes move into Nero** (#128, PR #129).
+
+- **nero-notes:** a new part. Sticky notes run as their own small service,
+  each note its own window, encrypted on disk (the key lives in the GNOME
+  keyring; `nero-notes recovery-code` prints a code to get back in if the
+  keyring entry is ever lost).
+- **An eye in the top bar:** left click shows or hides all notes; right click
+  opens a menu to make a note, or start, stop or restart the notes service.
+- **Settings:** show or hide the eye, note opacity, the service buttons and
+  start at login.
+- **Coming from Planner?** `nero-notes import-planner` brings your notes over.
+- The notes service is built from source (`nero-notes/install.sh`); it is not
+  in the `.deb` / `.rpm` yet.
+
+[Release notes 0.2.18](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.18)
+
+### In 0.2.17
 
 **The top band on your main screen goes full screen** (#122, #123, PR #124;
 #125, #126).
@@ -328,7 +346,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.17.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.18.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```

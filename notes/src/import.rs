@@ -21,7 +21,10 @@ pub struct Report {
 
 /// Planner's note ids split into (to copy, already here): a note that exists here is
 /// never written over.
-pub(crate) fn split_existing(ids: Vec<String>, exists: impl Fn(&str) -> bool) -> (Vec<String>, Vec<String>) {
+pub(crate) fn split_existing(
+    ids: Vec<String>,
+    exists: impl Fn(&str) -> bool,
+) -> (Vec<String>, Vec<String>) {
     ids.into_iter().partition(|id| !exists(id))
 }
 
@@ -47,17 +50,26 @@ pub fn import_planner() -> Result<Report, String> {
         match f.try_lock() {
             Ok(()) => held.push(f),
             Err(TryLockError::WouldBlock) => {
-                return Err(format!("Planner note {id} is open; close Planner's notes first (`planner quit`)"));
+                return Err(format!(
+                    "Planner note {id} is open; close Planner's notes first (`planner quit`)"
+                ));
             }
-            Err(TryLockError::Error(e)) => return Err(format!("cannot lock {} ({e})", lock.display())),
+            Err(TryLockError::Error(e)) => {
+                return Err(format!("cannot lock {} ({e})", lock.display()));
+            }
         }
     }
     let planner_key = crypt::planner_key(&src).map_err(|e| format!("Planner's key: {e}"))?;
     crypt::init().map_err(|e| e.to_string())?;
-    fs::create_dir_all(store::notes_dir()).map_err(|e| format!("cannot create {} ({e})", store::notes_dir().display()))?;
+    fs::create_dir_all(store::notes_dir())
+        .map_err(|e| format!("cannot create {} ({e})", store::notes_dir().display()))?;
 
-    let (todo, skipped) = split_existing(ids, |id| fs::symlink_metadata(store::note_path(id)).is_ok());
-    let mut report = Report { skipped, ..Default::default() };
+    let (todo, skipped) =
+        split_existing(ids, |id| fs::symlink_metadata(store::note_path(id)).is_ok());
+    let mut report = Report {
+        skipped,
+        ..Default::default()
+    };
     for id in todo {
         let from = src_notes.join(format!("{id}.json"));
         let to = store::note_path(&id);

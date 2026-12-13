@@ -80,7 +80,9 @@ pub fn catch_early() {
 /// marker, so every note fades out together instead of at its next 1-2 s wake-up.
 /// Without it (inotify failed) the regular wake-ups still find the file, only later.
 pub fn watch_file(ctx: &egui::Context, dir: &Path, name: &str) {
-    let Ok(dir) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else { return };
+    let Ok(dir) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else {
+        return;
+    };
     // SAFETY: a plain syscall with no pointers.
     let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
     if fd < 0 {
@@ -90,7 +92,10 @@ pub fn watch_file(ctx: &egui::Context, dir: &Path, name: &str) {
     // SAFETY: fd is a fresh inotify fd nobody else owns (the File closes it).
     let mut f = unsafe { std::fs::File::from_raw_fd(fd) };
     // SAFETY: fd is open (owned by `f`), `dir` is a valid NUL-terminated path.
-    if unsafe { libc::inotify_add_watch(fd, dir.as_ptr(), libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO) } < 0 {
+    if unsafe {
+        libc::inotify_add_watch(fd, dir.as_ptr(), libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO)
+    } < 0
+    {
         eprintln!("nero-notes: no instant hide (inotify failed)");
         return;
     }
@@ -105,7 +110,8 @@ pub fn watch_file(ctx: &egui::Context, dir: &Path, name: &str) {
             // events: wd i32, mask u32, cookie u32, len u32, then a NUL-padded name
             let mut i = 0;
             while i + 16 <= n {
-                let len = u32::from_ne_bytes(buf[i + 12..i + 16].try_into().unwrap_or_default()) as usize;
+                let len =
+                    u32::from_ne_bytes(buf[i + 12..i + 16].try_into().unwrap_or_default()) as usize;
                 let got = &buf[i + 16..(i + 16 + len).min(n)];
                 if got.split(|b| *b == 0).next() == Some(name.as_bytes()) {
                     ctx.request_repaint();
@@ -146,7 +152,9 @@ fn data_dir_of(pid: &str) -> Option<PathBuf> {
     let dir = if dir.is_absolute() {
         dir
     } else {
-        std::fs::read_link(format!("/proc/{pid}/cwd")).ok()?.join(dir)
+        std::fs::read_link(format!("/proc/{pid}/cwd"))
+            .ok()?
+            .join(dir)
     };
     Some(resolved(dir))
 }
@@ -158,15 +166,25 @@ fn resolved(dir: PathBuf) -> PathBuf {
 /// This process' own data folder, resolved like [`data_dir_of`].
 fn my_data_dir() -> PathBuf {
     let dir = crate::store::data_dir();
-    resolved(if dir.is_absolute() { dir } else { std::env::current_dir().unwrap_or_default().join(dir) })
+    resolved(if dir.is_absolute() {
+        dir
+    } else {
+        std::env::current_dir().unwrap_or_default().join(dir)
+    })
 }
 
 /// Whether a process is a note window (`nero-notes note ...`), judged by its command
 /// line: the only ones with something to save. `serve`, `show` and the rest are left
 /// alone (another `serve` stops on its own; a TERM from here would kill a `status`).
 fn handles_stop(pid: &str) -> bool {
-    let Ok(raw) = std::fs::read(format!("/proc/{pid}/cmdline")) else { return false };
-    let args: Vec<&[u8]> = raw.split(|b| *b == 0).skip(1).filter(|a| !a.is_empty()).collect();
+    let Ok(raw) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
+        return false;
+    };
+    let args: Vec<&[u8]> = raw
+        .split(|b| *b == 0)
+        .skip(1)
+        .filter(|a| !a.is_empty())
+        .collect();
     matches!(command_word(&args), Some(b"note"))
 }
 
@@ -222,7 +240,11 @@ fn alive(pid: i32) -> bool {
 fn alive_fd(pid: i32, fd: Option<i32>) -> bool {
     match fd {
         Some(fd) => {
-            let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+            let mut p = libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            };
             // SAFETY: one pollfd on a descriptor we own, no wait.
             let n = unsafe { libc::poll(&mut p, 1, 0) };
             if n < 0 {
@@ -254,7 +276,8 @@ pub fn quit_all() -> (usize, usize) {
     let my_data = my_data_dir();
     let still_ours = |p: i32| {
         let pid = p.to_string();
-        exe_of(&pid).as_deref() == Some(exe.as_path()) && data_dir_of(&pid).as_deref() == Some(my_data.as_path())
+        exe_of(&pid).as_deref() == Some(exe.as_path())
+            && data_dir_of(&pid).as_deref() == Some(my_data.as_path())
     };
     let fds: Vec<(i32, Option<i32>)> = pids
         .iter()
@@ -276,7 +299,13 @@ pub fn quit_all() -> (usize, usize) {
     let signal = |p: i32, fd: Option<i32>, sig: i32| match fd {
         // SAFETY: plain syscall on a pidfd we own.
         Some(fd) => unsafe {
-            libc::syscall(libc::SYS_pidfd_send_signal, fd, sig, std::ptr::null::<libc::siginfo_t>(), 0);
+            libc::syscall(
+                libc::SYS_pidfd_send_signal,
+                fd,
+                sig,
+                std::ptr::null::<libc::siginfo_t>(),
+                0,
+            );
         },
         // no pidfd (old kernel): check it is still ours (binary AND data folder) right
         // before the signal; a reused pid of a test nero-notes on other data must be spared
@@ -320,25 +349,47 @@ mod tests {
 
     #[test]
     fn the_value_after_at_is_no_command() {
-        let w = |a: &[&str]| command_word(&a.iter().map(|s| s.as_bytes()).collect::<Vec<_>>()).map(|b| String::from_utf8_lossy(b).into_owned());
-        assert_eq!(w(&["--at", "10,20", "note", "--new"]).as_deref(), Some("note"));
+        let w = |a: &[&str]| {
+            command_word(&a.iter().map(|s| s.as_bytes()).collect::<Vec<_>>())
+                .map(|b| String::from_utf8_lossy(b).into_owned())
+        };
+        assert_eq!(
+            w(&["--at", "10,20", "note", "--new"]).as_deref(),
+            Some("note")
+        );
         assert_eq!(w(&["--at", "10,20"]), None);
         assert_eq!(w(&["serve"]).as_deref(), Some("serve"));
         assert_eq!(w(&["--wayland"]), None);
     }
 
     fn env<'a>(vars: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
-        move |k| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| OsString::from(*v))
+        move |k| {
+            vars.iter()
+                .find(|(n, _)| *n == k)
+                .map(|(_, v)| OsString::from(*v))
+        }
     }
 
     #[test]
     fn data_dir_follows_the_same_rules() {
         let d = crate::store::data_dir_in;
-        assert_eq!(d(env(&[("HOME", "/home/u")])), PathBuf::from("/home/u/.local/share/nero-notes"));
-        assert_eq!(d(env(&[("HOME", "/home/u"), ("XDG_DATA_HOME", "/tmp/t")])), PathBuf::from("/tmp/t/nero-notes"));
+        assert_eq!(
+            d(env(&[("HOME", "/home/u")])),
+            PathBuf::from("/home/u/.local/share/nero-notes")
+        );
+        assert_eq!(
+            d(env(&[("HOME", "/home/u"), ("XDG_DATA_HOME", "/tmp/t")])),
+            PathBuf::from("/tmp/t/nero-notes")
+        );
         // a relative XDG_DATA_HOME is ignored, as the dirs crate does
-        assert_eq!(d(env(&[("HOME", "/home/u"), ("XDG_DATA_HOME", "rel")])), PathBuf::from("/home/u/.local/share/nero-notes"));
-        assert_eq!(d(env(&[("HOME", "/home/u"), ("NERO_NOTES_DATA_DIR", "/d/")])), PathBuf::from("/d/"));
+        assert_eq!(
+            d(env(&[("HOME", "/home/u"), ("XDG_DATA_HOME", "rel")])),
+            PathBuf::from("/home/u/.local/share/nero-notes")
+        );
+        assert_eq!(
+            d(env(&[("HOME", "/home/u"), ("NERO_NOTES_DATA_DIR", "/d/")])),
+            PathBuf::from("/d/")
+        );
         // a trailing / is the same folder
         assert_eq!(PathBuf::from("/d/"), PathBuf::from("/d"));
     }

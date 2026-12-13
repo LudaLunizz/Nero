@@ -36,7 +36,15 @@ encrypted with a key kept in the GNOME keyring. Opacity: ~/.config/nero-notes/se
 ";
 
 /// The flags nero-notes knows (`--at` takes a value: `--at X,Y` or `--at=X,Y`).
-const FLAGS: [&str; 7] = ["-h", "--help", "-V", "--version", "--wayland", "--new", "--at"];
+const FLAGS: [&str; 7] = [
+    "-h",
+    "--help",
+    "-V",
+    "--version",
+    "--wayland",
+    "--new",
+    "--at",
+];
 
 fn main() {
     // `--at=X,Y` is `--at X,Y`
@@ -49,11 +57,9 @@ fn main() {
         .collect();
     // a typo must not do something else without a word
     // (the value after --at may start with '-': a position left of the main screen)
-    if let Some(bad) = args
-        .iter()
-        .enumerate()
-        .find(|(i, a)| a.starts_with("--") && !FLAGS.contains(&a.as_str()) && (*i == 0 || args[i - 1] != "--at"))
-    {
+    if let Some(bad) = args.iter().enumerate().find(|(i, a)| {
+        a.starts_with("--") && !FLAGS.contains(&a.as_str()) && (*i == 0 || args[i - 1] != "--at")
+    }) {
         eprintln!("nero-notes: unknown option {:?}\n\n{HELP}", bad.1);
         std::process::exit(2);
     }
@@ -91,7 +97,10 @@ fn main() {
     if cmd != Some("status")
         && let Err(e) = store::make_data_private()
     {
-        eprintln!("nero-notes: cannot make {} owner-only: {e}", store::data_dir().display());
+        eprintln!(
+            "nero-notes: cannot make {} owner-only: {e}",
+            store::data_dir().display()
+        );
     }
     // the processes that save or start notes: a stop signal from here on ends them the
     // normal way (a note saves first; `serve` and `show` stop before the next launch)
@@ -188,7 +197,9 @@ fn main() {
             if has("--new") {
                 // no spot given: at the pointer, a little up and left, so it opens under
                 // the hand; XWayland put it at (0,0), which no monitor covers on some layouts
-                let at = at.or_else(|| x11::pointer_points().map(|[x, y]| [(x - 40.0).max(0.0), (y - 20.0).max(0.0)]));
+                let at = at.or_else(|| {
+                    x11::pointer_points().map(|[x, y]| [(x - 40.0).max(0.0), (y - 20.0).max(0.0)])
+                });
                 notes::run_note(None, at)
             } else {
                 match positional.get(1).filter(|s| parse_xy(s).is_none()) {
@@ -254,10 +265,16 @@ fn parse_xy(s: &str) -> Option<[f32; 2]> {
 /// No core dumps: a crash would otherwise leave a copy of memory, with the unlocked data
 /// key and the notes, in systemd-coredump's store on disk.
 fn no_core_dumps() {
-    let zero = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    let zero = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
     // SAFETY: setrlimit only reads the struct we pass.
     if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &zero) } != 0 {
-        eprintln!("nero-notes: cannot turn core dumps off: {}", std::io::Error::last_os_error());
+        eprintln!(
+            "nero-notes: cannot turn core dumps off: {}",
+            std::io::Error::last_os_error()
+        );
     }
 }
 
