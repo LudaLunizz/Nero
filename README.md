@@ -26,7 +26,7 @@ explodes. You reboot and spend two minutes dragging everything back where it was
 Your second monitor doesn't get its own workspaces. Your third monitor is basically
 a suggestion.
 
-Nero fixes all of that. Five standalone pieces, use whichever ones annoy you the
+Nero fixes all of that. Six standalone pieces, use whichever ones annoy you the
 most — or use them all and wonder why GNOME didn't ship this way.
 
 Wayland. GNOME 46–50. Multi-monitor. Rust core compiled to WebAssembly, running
@@ -282,6 +282,24 @@ The Argos buttons can live on a different monitor than your main panel if you wa
 your status info out of the way. Changed your mind? `nero taskbar undo` puts back
 everything setup touched.
 
+### 6. nero-notes
+
+Sticky notes that stay where you put them: each note is a small borderless window
+with its own colour, size and spot, on one workspace or all of them, on top if you
+want. Ctrl+click puts notes in a group, Ctrl+drag moves the whole group. The text
+is saved while you type and encrypted on disk with a key in your GNOME keyring.
+
+An **eye** in the top bar, next to the clock: click it to show every note or hide
+them all; it is shut while no note is on screen and dimmed while the service is
+stopped. Right-click it for *Show*, *Hide*, *New note*, *Start / Stop / Restart the
+notes service* and *Settings*. The notes run as the `nero-notes.service` user
+service, so they come back after every login.
+
+```sh
+nero-notes/install.sh             # nero-notes, its user service, the eye extension
+nero-notes import-planner         # once: take over the notes of Planner 0.21 and older
+```
+
 ---
 
 ## The Rust thing
@@ -434,8 +452,10 @@ Use a separate dconf profile so your real settings stay clean.
 
 ## Settings
 
-keep-onscreen, nero-tiling and nero-workspaces have a settings window: open it
-from the Extensions app (nero-tiling also from its tray icon gear). nero-layout
+keep-onscreen, nero-tiling, nero-workspaces and nero-notes have a settings window: open it
+from the Extensions app (nero-tiling also from its tray icon gear, nero-notes from
+the eye's right-click menu: the eye on or off, note opacity, show/hide, the service
+and starting at login). nero-layout
 has none; use its gsettings keys.
 
 Every extension has gsettings keys for fine-tuning. The detailed reference for each

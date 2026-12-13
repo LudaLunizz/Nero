@@ -1,0 +1,14 @@
+[Unit]
+Description=Nero sticky notes (nero-notes)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/nero-notes serve
+# the notes save on SIGTERM; give them a moment before systemd kills what is left
+TimeoutStopSec=15
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

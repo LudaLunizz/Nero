@@ -1,0 +1,51 @@
+[package]
+name = "nero-notes"
+version = "0.2.17"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+description = "Sticky notes for the Nero desktop: one small borderless window per note, encrypted at rest"
+publish = false
+
+[[bin]]
+name = "nero-notes"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "x11",
+    "wayland",
+    "clipboard",
+] }
+# bundle the monochrome emoji fonts so the icons do not depend on system fonts
+egui = { version = "0.37", default-features = false, features = ["monochrome_emoji_fonts"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "6"
+uuid = { version = "1", features = ["v4"] }
+x11rb = { version = "0.13", features = ["randr"] }
+raw-window-handle = "0.6"
+libc = "0.2"
+chacha20poly1305 = "0.10"
+getrandom = "0.3"
+zeroize = { version = "1.9.2", features = ["derive"] }
+oo7 = "0.7"
+tokio = { version = "1", features = ["rt", "net", "time"] }
+
+[profile.release]
+lto = "thin"
+strip = true
+codegen-units = 4
+# release builds wrap silently on integer overflow by default; panic instead, as the
+# debug builds and tests do
+overflow-checks = true
+
+[lints.rust]
+# unsafe only in crypt/main/quit (syscalls); the other modules say #![forbid(unsafe_code)]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"

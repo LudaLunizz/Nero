@@ -1,0 +1,14 @@
+{
+  "uuid": "nero-notes@LudaLunizz",
+  "name": "Nero Notes",
+  "description": "An eye in the top bar for the nero-notes sticky notes: click shows or hides them all, right-click starts, stops or restarts the notes service and opens the settings.",
+  "shell-version": [
+    "46",
+    "47",
+    "48",
+    "49",
+    "50"
+  ],
+  "version": 1,
+  "settings-schema": "org.gnome.shell.extensions.nero-notes"
+}
