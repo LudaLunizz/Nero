@@ -30,6 +30,9 @@ export default class NeroNotesPrefs extends ExtensionPreferences {
         });
         settings.bind('show-eye', eye, 'active', Gio.SettingsBindFlags.DEFAULT);
         look.add(eye);
+        const screen = new Adw.EntryRow({title: 'Screen of the eye (connector, e.g. DP-1; empty = main panel)'});
+        settings.bind('monitor', screen, 'text', Gio.SettingsBindFlags.DEFAULT);
+        look.add(screen);
 
         const opacity = new Adw.ActionRow({title: 'Note opacity', subtitle: 'How solid the paper is; the text stays solid. Open notes follow within a second.'});
         const adj = new Gtk.Adjustment({lower: 0.3, upper: 1.0, step_increment: 0.05, page_increment: 0.1});

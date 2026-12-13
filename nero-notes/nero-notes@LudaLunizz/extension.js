@@ -117,11 +117,16 @@ export default class NeroNotesExtension extends Extension {
         this._settings.connectObject(
             'changed::show-eye', () => this._showEye(),
             'changed::opacity', () => this._writeSettings(),
+            'changed::monitor', () => this._place(),
             this);
+        this._box = null;
+        this._boxId = 0;
         this._writeSettings();
         this._showEye();
+        // the timer also places the eye: Dash to Panel may load later or rebuild its panels
         this._poll = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, POLL_SECONDS, () => {
             this._eye?.refresh();
+            this._place();
             return GLib.SOURCE_CONTINUE;
         });
     }
@@ -129,6 +134,7 @@ export default class NeroNotesExtension extends Extension {
     disable() {
         GLib.source_remove(this._poll);
         this._poll = 0;
+        this._forgetBox();
         this._settings.disconnectObject(this);
         this._settings = null;
         this._eye?.destroy();
@@ -143,15 +149,53 @@ export default class NeroNotesExtension extends Extension {
         }
     }
 
-    // first in the right box: next to the clock and its bell
     _showEye() {
         const on = this._settings.get_boolean('show-eye');
         if (on && !this._eye) {
             this._eye = new Eye(this);
             Main.panel.addToStatusArea(this.uuid, this._eye, 0, 'right');
+            this._place();
         } else if (!on && this._eye) {
+            this._forgetBox();
             this._eye.destroy();
             this._eye = null;
         }
+    }
+
+    // Plain GNOME: left of the system menu. Dash to Panel (one panel per screen, the
+    // one in the `monitor` key, else the primary): its center box, as its panel only
+    // lays out its own elements; order them clock, center box, system menu in its
+    // settings to get clock | eye | mic.
+    _place() {
+        const eye = this._eye?.container;
+        if (!eye) return;
+        const panels = global.dashToPanel?.panels;
+        const connector = this._settings.get_string('monitor');
+        const idx = connector
+            ? global.backend.get_monitor_manager().get_monitor_for_connector(connector) : -1;
+        const panel = panels?.find(p => p.monitor?.index === idx) ?? panels?.find(p => p.isPrimary);
+        const sys = panel ? null : Main.panel.statusArea.quickSettings?.container;
+        const box = panel ? panel._centerBox : sys?.get_parent();
+        if (!box || (eye.get_parent() === box && (panel || eye.get_next_sibling() === sys))) return;
+        if (box !== this._box) {
+            this._forgetBox();
+            this._box = box;
+            // Dash to Panel destroys a panel with everything in it: take the eye home
+            // first, the timer then moves it into the new panel
+            this._boxId = box.connect('destroy', () => {
+                this._forgetBox();
+                eye.get_parent()?.remove_child(eye);
+                Main.panel._rightBox.insert_child_at_index(eye, 0);
+            });
+        }
+        eye.get_parent()?.remove_child(eye);
+        if (sys) box.insert_child_below(eye, sys);
+        else box.add_child(eye);
+    }
+
+    _forgetBox() {
+        if (this._boxId) this._box.disconnect(this._boxId);
+        this._box = null;
+        this._boxId = 0;
     }
 }

@@ -313,6 +313,11 @@ stopped. Right-click it for *Show*, *Hide*, *New note*, *Start / Stop / Restart 
 notes service* and *Settings*. The notes run as the `nero-notes.service` user
 service, so they come back after every login.
 
+With Dash to Panel the eye sits in the panel's center box, on the screen you pick in
+*Settings* (a connector such as `DP-1`; empty = the primary panel). Dash to Panel
+lays out only its own elements, so for *clock | eye | system menu* put the center
+box between the date menu and the system menu in its *Position* settings.
+
 ```sh
 nero-notes/install.sh             # nero-notes, its user service, the eye extension
 nero-notes import-planner         # once: take over the notes of Planner 0.21 and older
@@ -472,7 +477,7 @@ Use a separate dconf profile so your real settings stay clean.
 
 keep-onscreen, nero-tiling, nero-workspaces and nero-notes have a settings window: open it
 from the Extensions app (nero-tiling also from its tray icon gear, nero-notes from
-the eye's right-click menu: the eye on or off, note opacity, show/hide, the service
+the eye's right-click menu: the eye on or off, the screen of the eye, note opacity, show/hide, the service
 and starting at login). nero-layout
 has none; use its gsettings keys.
 
