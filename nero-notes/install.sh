@@ -15,7 +15,7 @@ if [ "${1:-}" = --uninstall ]; then
   systemctl --user disable --now nero-notes.service 2>/dev/null || true
   gnome-extensions disable nero-notes@LudaLunizz 2>/dev/null || true
   rm -fv "$BIN/nero-notes" "$UNITS/nero-notes.service"
-  rm -rf "$EXT"
+  rm -rf "$EXT" "$(dirname "$(dirname "$EXT")")/.nero-notes-previous"
   systemctl --user daemon-reload
   echo "Removed. Your notes in ~/.local/share/nero-notes are kept."
   exit 0
@@ -31,13 +31,17 @@ install -m 0644 nero-notes.service "$UNITS/nero-notes.service"
 systemctl --user daemon-reload
 systemctl --user enable nero-notes.service
 
-# the extension: staged next to the live folder, then swapped in by rename
-# hidden names: GNOME reads every folder here, and a copy with the same uuid would clash
-STAGE="$(dirname "$EXT")/.nero-notes@LudaLunizz.new-$$"
+# the extension: staged next to the extensions folder, then swapped in by rename (the
+# running shell keeps the files it loaded). Not inside it: GNOME tries every folder
+# there, hidden ones too, and logs an error for each copy at every login.
+SHELLDIR="$(dirname "$(dirname "$EXT")")"
+STAGE="$SHELLDIR/.nero-notes-stage-$$"
+OLD="$SHELLDIR/.nero-notes-previous"
+mkdir -p "$(dirname "$EXT")"
 rm -rf "$STAGE"
 cp -r nero-notes@LudaLunizz "$STAGE"
 glib-compile-schemas "$STAGE/schemas"
-if [ -d "$EXT" ]; then mv "$EXT" "$(dirname "$EXT")/.nero-notes@LudaLunizz.old-$(date +%s)"; fi
+if [ -d "$EXT" ]; then rm -rf "$OLD"; mv "$EXT" "$OLD"; fi
 mv "$STAGE" "$EXT"
 echo "Installed $BIN/nero-notes, nero-notes.service (enabled) and the extension."
 echo "Start the notes: systemctl --user start nero-notes.service"

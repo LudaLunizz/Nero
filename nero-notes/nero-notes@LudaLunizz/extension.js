@@ -40,15 +40,25 @@ class NeroNotesEye extends PanelMenu.Button {
             }
         });
 
-        // gestures, as GNOME 50 app icons do: the panel's own click gestures win over
-        // a plain button-press handler, so the right-click never reached the menu
-        for (const [button, act] of [
-            [Clutter.BUTTON_PRIMARY, () => this._toggle()],
-            [Clutter.BUTTON_SECONDARY, () => this._menu.toggle()],
-        ]) {
-            const click = new Clutter.ClickGesture({required_button: button, recognize_on_press: true});
-            click.connect('recognize', act);
-            this.add_action(click);
+        const acts = {
+            [Clutter.BUTTON_PRIMARY]: () => this._toggle(),
+            [Clutter.BUTTON_SECONDARY]: () => this._menu.toggle(),
+        };
+        if (Clutter.ClickGesture) {
+            // gestures, as GNOME 50 app icons do: the panel's own click gestures win over
+            // a plain button-press handler, so the right-click never reached the menu
+            for (const [button, act] of Object.entries(acts)) {
+                const click = new Clutter.ClickGesture({required_button: Number(button), recognize_on_press: true});
+                click.connect('recognize', act);
+                this.add_action(click);
+            }
+        } else {
+            // GNOME 46-48 have no ClickGesture
+            this.connect('button-press-event', (_a, event) => {
+                const act = acts[event.get_button()];
+                act?.();
+                return act ? Clutter.EVENT_STOP : Clutter.EVENT_PROPAGATE;
+            });
         }
         this.connect('destroy', () => this._menu.destroy());
         this.refresh();
@@ -70,11 +80,14 @@ class NeroNotesEye extends PanelMenu.Button {
         const r = await promise;
         if (!r.ok)
             Main.notify('Nero Notes', `${what} failed${r.out ? `: ${r.out}` : ''}`);
-        // the notes fade and save for a moment before their lock changes
-        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 600, () => {
-            this.refresh();
-            return GLib.SOURCE_REMOVE;
-        });
+        // the notes fade and save for a moment before their lock changes; new ones may
+        // wait for the keyring first
+        for (const ms of [600, 2000]) {
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+                this.refresh();
+                return GLib.SOURCE_REMOVE;
+            });
+        }
     }
 
     _toggle() {
@@ -96,7 +109,11 @@ class NeroNotesEye extends PanelMenu.Button {
         }
         m.addAction('Show notes', () => this._do(notes('show'), 'Showing the notes'));
         m.addAction('Hide notes', () => this._do(notes('hide'), 'Hiding the notes'));
-        m.addAction('New note', () => this._do(notes('new'), 'A new note'));
+        // under the pointer: the notes cannot ask XWayland where it is over the panel
+        m.addAction('New note', () => {
+            const [x, y] = global.get_pointer();
+            this._do(notes('new', '--at', `${x - 40},${y - 20}`), 'A new note');
+        });
         m.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         if (s.running) {
             m.addAction('Restart the notes service', () => this._do(systemctl('restart', SERVICE), 'Restart'));

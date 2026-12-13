@@ -174,6 +174,7 @@ fn sweep_stale_tmp_in(root: &Path) -> usize {
         let mut n = 0;
         for e in rd.flatten() {
             let path = e.path();
+            // lint-allow(swallowed-error): a file removed meanwhile has nothing to sweep
             let Ok(meta) = fs::symlink_metadata(&path) else {
                 continue;
             };
@@ -243,13 +244,18 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     })();
     if written.is_err() {
         // a full disk must not leave one more temp file behind per failed save
-        let _ = fs::remove_file(&tmp);
+        if let Err(e) = fs::remove_file(&tmp)
+            && e.kind() != io::ErrorKind::NotFound
+        {
+            eprintln!("nero-notes: cannot remove {}: {e}", tmp.display());
+        }
         return written;
     }
     // make the rename itself last over a power cut
     if let Some(parent) = path.parent()
         && let Ok(d) = fs::File::open(parent)
     {
+        // lint-allow(drop-call-result): the rename is done, some filesystems cannot sync folders
         let _ = d.sync_all();
     }
     Ok(())
@@ -420,6 +426,7 @@ pub fn clamp_note_opacity(v: f32) -> f32 {
 /// Note opacity from the settings file. Read-only and quiet: None when the file cannot
 /// be read or parsed (the caller keeps what it had; a missing file is 1.0, see the caller).
 pub fn read_note_opacity() -> Option<f32> {
+    // lint-allow(swallowed-error): quiet by design, the caller keeps the opacity it had
     parse_opacity(&fs::read(settings_file()).ok()?)
 }
 
@@ -522,6 +529,7 @@ pub fn list_notes() -> Vec<Note> {
             // replaced by an empty one that its process would then save over it
             let bytes = read_file(&p)
                 .inspect_err(|e| eprintln!("nero-notes: cannot read {} ({e})", p.display()))
+                // lint-allow(swallowed-error): said on the line above, the note is left out
                 .ok()?;
             let mut n: Note = serde_json::from_slice(&bytes)
                 .inspect_err(|e| eprintln!("nero-notes: cannot read {} ({e})", p.display()))
