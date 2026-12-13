@@ -61,6 +61,12 @@ eq("assistant first mini", SA.minis[0].rect, R(666, 50, 64, 80));
 eq("assistant second layout starts after the gap", SA.minis[2].rect, R(806, 50, 64, 40));
 eq("miniAt hit", miniAt(SA.minis, { x: 900, y: 110 }), { layout: 1, tile: 3, rect: R(870, 90, 64, 40) });
 eq("miniAt gap", miniAt(SA.minis, { x: 800, y: 60 }), null);
+// portrait screen (DP-3 turned): the landscape picture turned upright, not a thin strip
+const SP = assistantLayout([half], R(0, 0, 1440, 2560), 36, 8, 0);
+eq("assistant portrait panel", SP.panel, R(702, 8, 36, 64));
+// DP-3 (32", turned) gets the same size picture as DP-1 (32", flat), only upright
+const SL = assistantLayout([half], R(0, 0, 2560, 1440), 36, 8, 0);
+eq("assistant portrait = landscape turned", [SP.panel.width, SP.panel.height], [SL.panel.height, SL.panel.width]);
 print("test-logic assistant: all passed");
 
 // Ctrl-linked resize

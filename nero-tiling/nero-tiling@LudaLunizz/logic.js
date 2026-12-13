@@ -79,8 +79,11 @@ export function edgeTarget(tiles, g, wa, p, offset = 1) {
 // Snap assistant: a row of small pictures of every layout, at the top of the
 // work area wa. Returns the panel rect and, per tile of every layout, its
 // small rect on screen: {panel, minis: [{layout, tile, rect}]}.
-export function assistantLayout(layouts, wa, miniH = 80, gap = 12, pad = 10) {
-  const miniW = Math.round((miniH * wa.width) / wa.height);
+export function assistantLayout(layouts, wa, size = 80, gap = 12, pad = 10) {
+  // size = the short side, so a portrait screen's picture is a landscape one turned upright, not a thin strip
+  const tall = wa.height > wa.width;
+  const miniW = tall ? size : Math.round((size * wa.width) / wa.height);
+  const miniH = tall ? Math.round((size * wa.height) / wa.width) : size;
   const width = pad * 2 + layouts.length * miniW + Math.max(0, layouts.length - 1) * gap;
   const panel = { x: Math.round(wa.x + (wa.width - width) / 2), y: wa.y + 8, width, height: miniH + pad * 2 };
   const minis = [];
