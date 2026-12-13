@@ -286,3 +286,25 @@ export function withLayout(layouts, l) {
   const i = layouts.findIndex((o) => o.id === l.id);
   return i < 0 ? [...layouts, l] : layouts.map((o, k) => (k === i ? l : o));
 }
+
+// The layouts shown on the screen with this connector: those without a
+// screens list (every screen) or with the connector in it. All of them when
+// none is left, so a screen always has something to tile into.
+export function onScreen(layouts, connector) {
+  const mine = layouts.filter((l) => !l.screens?.length || l.screens.includes(connector));
+  return mine.length ? mine : layouts;
+}
+
+// layouts with layout id shown on connector c, or no longer (on = false).
+// all = the connectors of every screen now; a layout on all of them drops
+// its screens list. The last screen of a layout stays on.
+export function withScreen(layouts, id, c, on, all) {
+  return layouts.map((l) => {
+    if (l.id !== id) return l;
+    const now = l.screens?.length ? l.screens : all;
+    const screens = on ? [...new Set([...now, c])] : now.filter((s) => s !== c);
+    if (!screens.length) return l;
+    const { screens: _, ...rest } = l;
+    return all.every((s) => screens.includes(s)) ? rest : { ...rest, screens };
+  });
+}

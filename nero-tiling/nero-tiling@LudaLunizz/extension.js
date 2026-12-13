@@ -14,8 +14,8 @@ import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import * as SwitcherPopup from "resource:///org/gnome/shell/ui/switcherPopup.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
-import { layoutFor, tileRects, placeNew, tileAt, dropTarget, restoreRect, edgeTarget, assistantLayout, miniAt, grabSides, linkedStep, tileOf, nextTile, enteringTile, withFull, retileAssign } from "./logic.js";
-import { hookAppMenu, monitorForConnector } from "./appmenu.js";
+import { layoutFor, tileRects, placeNew, tileAt, dropTarget, restoreRect, edgeTarget, assistantLayout, miniAt, grabSides, linkedStep, tileOf, nextTile, enteringTile, withFull, retileAssign, onScreen } from "./logic.js";
+import { hookAppMenu, monitorForConnector, connectorOf } from "./appmenu.js";
 import { Overlay } from "./overlay.js";
 import { Indicator } from "./indicator.js";
 import { Editor } from "./editor.js";
@@ -284,7 +284,7 @@ export default class NeroTiling extends Extension {
     const ws = w.get_workspace(), mon = w.get_monitor();
     if (!ws || mon < 0) return;
     const wa = plain(ws.get_work_area_for_monitor(mon));
-    const layouts = this._layouts();
+    const layouts = this._layouts(mon);
     menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(), 0);
     menu.addAction("Fill free space", () => this.fill(w)).setOrnament(PopupMenu.Ornament.NONE);
     menu.moveMenuItem(menu._getMenuItems().at(-1), 0);
@@ -333,10 +333,12 @@ export default class NeroTiling extends Extension {
     return true;
   }
 
-  // All layouts, [] when there are none or the setting is broken.
-  _layouts() {
+  // All layouts, or with mon only those shown on that monitor; [] when there
+  // are none or the setting is broken.
+  _layouts(mon) {
     try {
-      return JSON.parse(this._settings.get_string("layouts-json") || "[]");
+      const all = JSON.parse(this._settings.get_string("layouts-json") || "[]");
+      return mon === undefined ? all : onScreen(all, connectorOf(mon));
     } catch (e) {
       console.error(`nero-tiling: layouts-json is not valid JSON: ${e}`);
       return [];
@@ -349,7 +351,7 @@ export default class NeroTiling extends Extension {
 
   // The layout's tiles in pixels for a workspace and monitor, [] without layouts.
   _tiles(ws, mon) {
-    const layout = layoutFor(this._layouts(), this._settings.get_value("selected-layouts").deepUnpack(), ws.index(), mon);
+    const layout = layoutFor(this._layouts(mon), this._settings.get_value("selected-layouts").deepUnpack(), ws.index(), mon);
     return layout ? tileRects(layout, plain(ws.get_work_area_for_monitor(mon)), ...this._gaps()) : [];
   }
 
@@ -400,7 +402,7 @@ export default class NeroTiling extends Extension {
       if (d.assist?.mon !== mon) d.assist = null;
       const keep = d.assist && p.y <= d.assist.sa.panel.y + d.assist.sa.panel.height + 30;
       if (this._on("snap-assistant") && (p.y <= g.y + this._settings.get_uint("snap-assistant-distance") || keep)) {
-        const layouts = this._layouts();
+        const layouts = this._layouts(mon);
         d.assist ??= { mon, sa: assistantLayout(layouts, wa), layouts };
         const m = miniAt(d.assist.sa.minis, p);
         this._overlay.showAssistant(d.assist.sa, m);

@@ -152,3 +152,15 @@ eq("move past the end: same", moveLayout(L, 1, 1).map((l) => l.id), ["half", "ro
 eq("save an edited layout in place", withLayout(L, { id: "half", tiles: [] }).map((l) => [l.id, l.tiles.length]), [["half", 0], ["rows", L[1].tiles.length]]);
 eq("save a new layout at the end", withLayout(L, nl).map((l) => l.id), ["half", "rows", "55000000"]);
 print("test-logic layout list: all passed");
+
+import { onScreen, withScreen } from "../nero-tiling/nero-tiling@LudaLunizz/logic.js";
+const S = ["DP-1", "HDMI-1"];
+const tall = { ...rows, screens: ["HDMI-1"] };
+eq("onScreen: no list = every screen", onScreen([half, tall], "DP-1").map((l) => l.id), ["half"]);
+eq("onScreen: listed screen", onScreen([half, tall], "HDMI-1").map((l) => l.id), ["half", "rows"]);
+eq("onScreen: nothing left -> all", onScreen([tall], "DP-1").map((l) => l.id), ["rows"]);
+eq("withScreen off from all", withScreen([half], "half", "DP-1", false, S)[0].screens, ["HDMI-1"]);
+eq("withScreen back on all drops the list", withScreen([tall], "rows", "DP-1", true, S)[0].screens, undefined);
+eq("withScreen last screen stays", withScreen([tall], "rows", "HDMI-1", false, S)[0].screens, ["HDMI-1"]);
+eq("withScreen other layouts untouched", withScreen([half, tall], "rows", "DP-1", true, S)[0], half);
+print("test-logic screens: all passed");

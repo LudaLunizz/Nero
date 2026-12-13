@@ -250,6 +250,10 @@ thought it already did:
   touching that edge moves with it. The whole row breathes together.
 - **Layout editor per screen** — Tab switches monitors. Finally. Esc backs out
   one step at a time. Layouts live in the tray icon.
+- **Layouts per screen** — in Edit Layouts, the screen numbers under a layout
+  pick where it is offered: tall layouts on the vertical screens, wide ones on
+  the horizontal ones. The tray, the snap assistant and the window menu show
+  each screen only its own.
 - **Keys and menus** — Super + arrows moves to the next tile (past the last one,
   the next screen); Super + R puts a screen's windows back into its layout. The
   taskbar right-click menu moves an app to another screen, or keeps it there.

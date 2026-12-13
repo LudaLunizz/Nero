@@ -1,10 +1,12 @@
 // "Select the layout to edit": every layout as a small picture with
-// ‹ delete › under it, a + for a new layout, and Close. A click on a picture
+// ‹ delete › under it, with more than one screen a row of screen numbers
+// (lit = the layout is offered on that screen), a + for a new layout, and Close. A click on a picture
 // opens it in the editor.
 import Clutter from "gi://Clutter";
 import St from "gi://St";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
-import { moveLayout, newLayout } from "./logic.js";
+import { moveLayout, newLayout, withScreen } from "./logic.js";
+import { connectorOf } from "./appmenu.js";
 
 const PIC_W = 128, PIC_H = 72;
 
@@ -49,6 +51,7 @@ export class Picker {
   _fill() {
     this._row.destroy_all_children();
     const ext = this._ext, layouts = ext._layouts();
+    const screens = Array.from({ length: global.display.get_n_monitors() }, (_, m) => connectorOf(m));
     layouts.forEach((l, i) => {
       const col = new St.BoxLayout({ vertical: true, style_class: "nero-tiling-picker-entry" });
       const pic = new St.Button({ style_class: "nero-tiling-pick nero-tiling-picker-pic", can_focus: true, accessible_name: l.id });
@@ -69,6 +72,16 @@ export class Picker {
       if (layouts.length > 1) tool("user-trash-symbolic", "Delete", () => this._set(ext._layouts().filter((o) => o.id !== l.id)));
       if (i < layouts.length - 1) tool("go-next-symbolic", "Move right", () => this._set(moveLayout(ext._layouts(), i, 1)));
       col.add_child(tools);
+      if (screens.length > 1) {
+        const row = new St.BoxLayout({ x_align: Clutter.ActorAlign.CENTER, style_class: "nero-tiling-picker-tools" });
+        screens.forEach((c, m) => {
+          const on = !l.screens?.length || l.screens.includes(c);
+          const b = new St.Button({ label: `${m + 1}`, style_class: "nero-tiling-round-button nero-tiling-screen-button", can_focus: true, toggle_mode: true, checked: on, accessible_name: `Screen ${m + 1} (${c})` });
+          b.connect("clicked", () => this._set(withScreen(ext._layouts(), l.id, c, !on, screens)));
+          row.add_child(b);
+        });
+        col.add_child(row);
+      }
       this._row.add_child(col);
     });
     const add = new St.Button({ style_class: "nero-tiling-pick nero-tiling-picker-pic", can_focus: true, accessible_name: "New layout", child: new St.Icon({ icon_name: "list-add-symbolic", icon_size: 32 }) });

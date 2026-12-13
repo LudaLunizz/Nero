@@ -123,6 +123,14 @@
   padding: 5px;
   background-color: rgba(255, 255, 255, 0.08);
 }
+.nero-tiling-screen-button {
+  min-width: 14px;
+  color: rgba(255, 255, 255, 0.5);
+}
+.nero-tiling-screen-button:checked {
+  color: white;
+  background-color: -st-accent-color;
+}
 .nero-tiling-round-button:hover,
 .nero-tiling-round-button:focus {
   background-color: rgba(255, 255, 255, 0.2);
