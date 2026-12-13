@@ -6,6 +6,11 @@
       <summary>Show the eye in the top bar</summary>
       <description>Click: show or hide every note. Right-click: the notes menu (service start, stop, restart, settings).</description>
     </key>
+    <key name="monitor" type="s">
+      <default>''</default>
+      <summary>Screen of the eye</summary>
+      <description>Connector name (e.g. DP-1) of the screen whose panel shows the eye, with Dash to Panel. Empty: the main panel.</description>
+    </key>
     <key name="opacity" type="d">
       <range min="0.3" max="1.0"/>
       <default>1.0</default>
