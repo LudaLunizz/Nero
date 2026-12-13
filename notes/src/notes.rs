@@ -51,6 +51,23 @@ pub(crate) fn keep_on_monitors(pos: [f32; 2], size: [f32; 2], mons: &[[f32; 4]])
     }
 }
 
+/// A new note whole on the monitor nearest its spot (`mons` as in [`keep_on_monitors`]):
+/// from the eye on a bottom bar it opened with only its header above the screen edge.
+pub(crate) fn fit_on_monitor(pos: [f32; 2], size: [f32; 2], mons: &[[f32; 4]]) -> [f32; 2] {
+    let away = |m: &&[f32; 4]| {
+        let dx = (m[0] - pos[0]).max(pos[0] - (m[0] + m[2])).max(0.0);
+        let dy = (m[1] - pos[1]).max(pos[1] - (m[1] + m[3])).max(0.0);
+        dx * dx + dy * dy
+    };
+    match mons.iter().min_by(|a, b| away(a).total_cmp(&away(b))) {
+        Some(m) => [
+            pos[0].clamp(m[0], m[0] + (m[2] - size[0]).max(0.0)),
+            pos[1].clamp(m[1], m[1] + (m[3] - size[1]).max(0.0)),
+        ],
+        None => pos,
+    }
+}
+
 /// [`keep_on_desktop`] and [`keep_on_monitors`] with what X11 tells now.
 pub(crate) fn keep_on_screen(pos: [f32; 2], size: [f32; 2]) -> [f32; 2] {
     let p = crate::x11::desktop_points().map_or(pos, |d| keep_on_desktop(pos, size, d));
@@ -87,7 +104,7 @@ pub fn run_note(id: Option<String>, at: Option<[f32; 2]>) -> eframe::Result {
         // lock file goes with it), so do not bring it back empty
         eprintln!("nero-notes: note {id} does not exist");
         // the lock file this run made: the note file is gone, so nothing else needs it
-        let _ = std::fs::remove_file(dir.join(format!("{id}.lock")));
+        remove_lock(&dir.join(format!("{id}.lock")));
         drop(lock);
         return Ok(());
     } else {
@@ -117,7 +134,10 @@ pub fn run_note(id: Option<String>, at: Option<[f32; 2]>) -> eframe::Result {
         .with_visible(false);
     if let Some(p) = note.pos {
         // a monitor that was unplugged since: the note would open where nothing shows it
-        let p = keep_on_screen(p, note.size);
+        let p = match x11::monitors_points().filter(|_| !explicit) {
+            Some(mons) => fit_on_monitor(p, note.size, &mons),
+            None => keep_on_screen(p, note.size),
+        };
         vp = vp.with_position(Pos2::from(p));
     }
     if note.on_top {
@@ -209,8 +229,9 @@ pub fn open_all(all: bool) -> usize {
             continue;
         }
         // already open (its window holds the lock): a new process would only find the
-        // lock taken and exit, and "Opened N" would count it
-        if is_open(&store::notes_dir().join(format!("{}.lock", note.id))) {
+        // lock taken and exit, and "Opened N" would count it. Not a hidden one: that is
+        // one fading out after a hide just now, and its new process waits for the lock.
+        if !note.hidden && is_open(&store::notes_dir().join(format!("{}.lock", note.id))) {
             continue;
         }
         if spawn_self(&["note", &note.id]).is_ok() {
@@ -227,7 +248,17 @@ fn hide_marker() -> std::path::PathBuf {
 fn hide_marker_time() -> Option<std::time::SystemTime> {
     std::fs::metadata(hide_marker())
         .and_then(|m| m.modified())
+        // lint-allow(swallowed-error): no marker yet is the normal case, and this runs every frame
         .ok()
+}
+
+/// A note's lock file goes with the note; one that is gone already is fine.
+fn remove_lock(path: &Path) {
+    if let Err(e) = std::fs::remove_file(path)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("nero-notes: cannot remove {}: {e}", path.display());
+    }
 }
 
 const FADE: Duration = Duration::from_millis(200);
@@ -342,6 +373,7 @@ impl NoteApp {
         // seen at the first check (it only took a baseline there)
         let settings_time = std::fs::metadata(store::settings_file())
             .and_then(|m| m.modified())
+            // lint-allow(swallowed-error): no settings file means full opacity, as documented
             .ok();
         let opacity = store::read_note_opacity().unwrap_or(1.0);
         Self {
@@ -427,6 +459,7 @@ impl NoteApp {
         }
         let mtime = std::fs::metadata(store::settings_file())
             .and_then(|m| m.modified())
+            // lint-allow(swallowed-error): no settings file means full opacity, as documented
             .ok();
         let seen = self.opacity_checked.map(|(_, m)| m);
         self.opacity_checked = Some((now, mtime));
@@ -533,7 +566,7 @@ impl NoteApp {
                                 }
                             }
                             // its lock file too, while it is still held
-                            let _ = std::fs::remove_file(store::notes_dir().join(format!("{}.lock", self.note.id)));
+                            remove_lock(&store::notes_dir().join(format!("{}.lock", self.note.id)));
                             self.gone = true;
                             ui.ctx().send_viewport_cmd(ViewportCommand::Close);
                         }
@@ -717,6 +750,7 @@ impl NoteApp {
             && if std::env::var_os("NERO_NOTES_WAYLAND").is_some() {
                 lock_taken()
             } else {
+                // lint-allow(result-to-default): without an X answer the note lock tells instead
                 x11::pid_has_window(pid).unwrap_or_else(|_| lock_taken())
             };
         if shown {
@@ -792,6 +826,8 @@ impl eframe::App for NoteApp {
         // a stop signal (`serve` stopping, logout): close the normal way, which saves first
         if crate::quit::requested() {
             // lock None: reopened, the new window owns the file now
+            // where it is now: a move is only picked up at the next repaint
+            self.track_window(ctx);
             if self.lock.is_some() && self.note != self.saved {
                 self.save_now();
             }
@@ -815,7 +851,7 @@ impl eframe::App for NoteApp {
                 Err(e) => eprintln!("nero-notes: window setup failed: {e}"),
             }
             if self.note.grouped
-                && let Err(e) = x11::set_grouped(win, true)
+                && let Err(e) = x11::set_grouped(win, /* grouped = */ true)
             {
                 eprintln!("nero-notes: group mark failed: {e}");
             }
@@ -1023,7 +1059,31 @@ mod tests {
         std::fs::remove_file(&p).unwrap();
     }
 
-    use super::{keep_on_desktop, keep_on_monitors};
+    use super::{fit_on_monitor, keep_on_desktop, keep_on_monitors};
+
+    #[test]
+    fn a_new_note_fits_whole_on_the_nearest_monitor() {
+        let mons = [[0.0, 0.0, 2560.0, 1440.0], [2560.0, 0.0, 1920.0, 1080.0]];
+        let size = [260.0, 240.0];
+        // from a bottom bar: pulled up onto the screen
+        assert_eq!(
+            fit_on_monitor([300.0, 1420.0], size, &mons),
+            [300.0, 1200.0]
+        );
+        // past the right edge of the second monitor
+        assert_eq!(
+            fit_on_monitor([4400.0, 100.0], size, &mons),
+            [4220.0, 100.0]
+        );
+        // in the gap below the second monitor: onto it, not the primary
+        assert_eq!(
+            fit_on_monitor([3000.0, 1300.0], size, &mons),
+            [3000.0, 840.0]
+        );
+        // fits already: left alone
+        assert_eq!(fit_on_monitor([100.0, 100.0], size, &mons), [100.0, 100.0]);
+        assert_eq!(fit_on_monitor([5.0, 5.0], size, &[]), [5.0, 5.0]);
+    }
 
     #[test]
     fn a_note_in_a_gap_between_monitors_goes_to_the_primary_one() {

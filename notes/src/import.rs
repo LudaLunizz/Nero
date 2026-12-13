@@ -59,9 +59,12 @@ pub fn import_planner() -> Result<Report, String> {
             }
         }
     }
+    // lint-allow(flattened-error): the command prints this text and exits, nothing reads a cause chain
     let planner_key = crypt::planner_key(&src).map_err(|e| format!("Planner's key: {e}"))?;
+    // lint-allow(flattened-error): the command prints this text and exits, nothing reads a cause chain
     crypt::init().map_err(|e| e.to_string())?;
     fs::create_dir_all(store::notes_dir())
+        // lint-allow(flattened-error): the command prints this text and exits, nothing reads a cause chain
         .map_err(|e| format!("cannot create {} ({e})", store::notes_dir().display()))?;
 
     let (todo, skipped) =
@@ -75,7 +78,14 @@ pub fn import_planner() -> Result<Report, String> {
         let to = store::note_path(&id);
         let copied = fs::read(&from)
             // Planner seals a note under "notes/<id>.json"; its old unbound format is read too
-            .and_then(|b| crypt::open_any(&planner_key, &format!("notes/{id}.json"), &b, true))
+            .and_then(|b| {
+                crypt::open_any(
+                    &planner_key,
+                    &format!("notes/{id}.json"),
+                    &b,
+                    /* allow_v1 = */ true,
+                )
+            })
             .and_then(|plain| {
                 // only a real note comes over (a damaged one would be set aside here anyway)
                 serde_json::from_slice::<store::Note>(&plain).map_err(std::io::Error::other)?;

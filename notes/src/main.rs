@@ -17,7 +17,7 @@ USAGE:
                                 on SIGTERM/SIGINT every note saves and closes
     nero-notes show             open every note, hidden ones too
     nero-notes hide             hide every open note (kept, shown again by `show`)
-    nero-notes new              a new empty note
+    nero-notes new [--at X,Y]   a new empty note (at X,Y, else at the pointer)
     nero-notes status           the number of open notes
     nero-notes import-planner   copy Planner's notes here (once; Planner's are left alone)
     nero-notes recovery-code    print the data key as a recovery code (keep it safe)
@@ -107,6 +107,17 @@ fn main() {
     if matches!(cmd, Some("note" | "serve" | "show")) {
         quit::catch_early();
     }
+    // a bad `--at` ("10x20", "NaN,0", nothing after it) is said, not dropped
+    let at = match args.iter().position(|a| a == "--at") {
+        Some(i) => match args.get(i + 1).and_then(|s| parse_xy(s)) {
+            Some(xy) => Some(xy),
+            None => {
+                eprintln!("nero-notes: --at needs X,Y (two numbers)\n\n{HELP}");
+                std::process::exit(2);
+            }
+        },
+        None => None,
+    };
     let result = match cmd {
         Some("serve") => {
             serve();
@@ -114,7 +125,7 @@ fn main() {
         }
         Some("show") => {
             notes::wait_for_key();
-            let n = notes::open_all(true);
+            let n = notes::open_all(/* all = */ true);
             println!("nero-notes: opened {n} note(s)");
             Ok(())
         }
@@ -125,10 +136,18 @@ fn main() {
             }
             Err(e) => fail(&format!("cannot hide the notes: {e}")),
         },
-        Some("new") => match notes::spawn_self(&["note", "--new"]) {
-            Ok(()) => Ok(()),
-            Err(e) => fail(&format!("cannot open a new note: {e}")),
-        },
+        Some("new") => {
+            // the eye passes the pointer: XWayland only knows where it was over an X window
+            let xy = at.map(|[x, y]| format!("{x},{y}"));
+            let mut a = vec!["note", "--new"];
+            if let Some(xy) = xy.as_deref() {
+                a.extend(["--at", xy]);
+            }
+            match notes::spawn_self(&a) {
+                Ok(()) => Ok(()),
+                Err(e) => fail(&format!("cannot open a new note: {e}")),
+            }
+        }
         Some("status") => {
             println!("{}", notes::open_count());
             Ok(())
@@ -183,17 +202,6 @@ fn main() {
             }
         }
         Some("note") => {
-            // a bad `--at` ("10x20", "NaN,0", nothing after it) is said, not dropped
-            let at = match args.iter().position(|a| a == "--at") {
-                Some(i) => match args.get(i + 1).and_then(|s| parse_xy(s)) {
-                    Some(xy) => Some(xy),
-                    None => {
-                        eprintln!("nero-notes: --at needs X,Y (two numbers)\n\n{HELP}");
-                        std::process::exit(2);
-                    }
-                },
-                None => None,
-            };
             if has("--new") {
                 // no spot given: at the pointer, a little up and left, so it opens under
                 // the hand; XWayland put it at (0,0), which no monitor covers on some layouts
@@ -240,7 +248,7 @@ fn serve() {
     if n > 0 {
         eprintln!("nero-notes: removed {n} temp file(s) of saves that were cut off");
     }
-    let n = notes::open_all(false);
+    let n = notes::open_all(/* all = */ false);
     println!("nero-notes: opened {n} note(s)");
     while !quit::requested() {
         std::thread::sleep(std::time::Duration::from_millis(250));

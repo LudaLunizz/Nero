@@ -135,7 +135,7 @@ pub fn open_file(label: &str, bytes: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
     let key = KEY
         .get()
         .ok_or_else(|| io::Error::other("the data key is not loaded"))?;
-    open_any(key, label, bytes, false)
+    open_any(key, label, bytes, /* allow_v1 = */ false)
 }
 
 pub fn ready() -> bool {
@@ -148,6 +148,7 @@ fn check_file() -> PathBuf {
 
 fn random<const N: usize>() -> io::Result<[u8; N]> {
     let mut b = [0u8; N];
+    // lint-allow(flattened-error): getrandom errors carry no source chain to keep
     getrandom::fill(&mut b).map_err(|e| io::Error::other(e.to_string()))?;
     Ok(b)
 }
@@ -196,7 +197,10 @@ fn open_with(key: &[u8; 32], bytes: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
 /// later starts look under).
 fn data_dir_attr() -> String {
     let d = crate::store::data_dir();
-    let _ = std::fs::create_dir_all(&d);
+    if let Err(e) = std::fs::create_dir_all(&d) {
+        eprintln!("nero-notes: cannot create {}: {e}", d.display());
+    }
+    // lint-allow(swallowed-error): the unresolved path is the name such an entry had before
     std::fs::canonicalize(&d).unwrap_or(d).display().to_string()
 }
 
@@ -222,6 +226,7 @@ fn block_on<F: std::future::Future>(f: F) -> Result<F::Output, KeyError> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
+        // lint-allow(flattened-error): KeyError holds the text shown to the user
         .map_err(|e| KeyError::Keyring(e.to_string()))?;
     Ok(rt.block_on(f))
 }
@@ -342,8 +347,15 @@ fn opens_data(key: &[u8; 32]) -> bool {
     let files = sealed_files();
     files.is_empty()
         || files.iter().any(|p| {
-            std::fs::read(p)
-                .is_ok_and(|b| open_any(key, &crate::store::label_of(p), &b, false).is_ok())
+            std::fs::read(p).is_ok_and(|b| {
+                open_any(
+                    key,
+                    &crate::store::label_of(p),
+                    &b,
+                    /* allow_v1 = */ false,
+                )
+                .is_ok()
+            })
         })
 }
 

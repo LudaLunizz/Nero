@@ -80,8 +80,12 @@ pub fn catch_early() {
 /// marker, so every note fades out together instead of at its next 1-2 s wake-up.
 /// Without it (inotify failed) the regular wake-ups still find the file, only later.
 pub fn watch_file(ctx: &egui::Context, dir: &Path, name: &str) {
-    let Ok(dir) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else {
-        return;
+    let dir = match std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("nero-notes: no instant hide ({e})");
+            return;
+        }
     };
     // SAFETY: a plain syscall with no pointers.
     let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
@@ -130,6 +134,7 @@ pub fn requested() -> bool {
 /// The running binary as `/proc/<pid>/exe` shows it, without the " (deleted)" mark that
 /// appears once the file was replaced by a new install.
 pub fn exe_of(pid: &str) -> Option<PathBuf> {
+    // lint-allow(swallowed-error): another user's or a gone process is simply not ours
     let p = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
     let s = p.to_string_lossy();
     Some(PathBuf::from(s.strip_suffix(" (deleted)").unwrap_or(&s)))
@@ -141,6 +146,7 @@ pub fn exe_of(pid: &str) -> Option<PathBuf> {
 /// another set of notes than the user's; `NERO_NOTES_DATA_DIR=~/.local/share/nero-notes`
 /// the same.
 fn data_dir_of(pid: &str) -> Option<PathBuf> {
+    // lint-allow(swallowed-error): another user's or a gone process is simply not ours
     let env = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
     let get = |name: &str| {
         let key = format!("{name}=");
@@ -153,6 +159,7 @@ fn data_dir_of(pid: &str) -> Option<PathBuf> {
         dir
     } else {
         std::fs::read_link(format!("/proc/{pid}/cwd"))
+            // lint-allow(swallowed-error): another user's or a gone process is simply not ours
             .ok()?
             .join(dir)
     };
@@ -160,6 +167,7 @@ fn data_dir_of(pid: &str) -> Option<PathBuf> {
 }
 
 fn resolved(dir: PathBuf) -> PathBuf {
+    // lint-allow(swallowed-error): a folder not made yet compares by its plain path
     std::fs::canonicalize(&dir).unwrap_or(dir)
 }
 
@@ -231,6 +239,7 @@ fn alive(pid: i32) -> bool {
     std::fs::read_to_string(format!("/proc/{pid}/stat"))
         .ok()
         .and_then(|s| s.rsplit_once(") ").map(|(_, r)| !r.starts_with(['Z', 'X'])))
+        // lint-allow(result-to-default): no stat file means the process has exited
         .unwrap_or(false)
 }
 
