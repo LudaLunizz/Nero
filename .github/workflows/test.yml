@@ -42,3 +42,5 @@ jobs:
           packaging/build-packages.sh
           dpkg-deb --info dist/nero_*.deb && dpkg-deb --contents dist/nero_*.deb
           rpm -qpi dist/nero-*.rpm && rpm -qpl dist/nero-*.rpm
+      - run: find nero-notes -name '*.js' -print0 | xargs -0 -n1 node --check
+      - run: glib-compile-schemas --strict --dry-run nero-notes/nero-notes@LudaLunizz/schemas

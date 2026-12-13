@@ -1,0 +1,23 @@
+// Nero Notes' run.js: commands, failures and the settings file the notes read.
+// Run with XDG_CONFIG_HOME pointing at an empty temp folder (run.sh does).
+import GLib from 'gi://GLib';
+import System from 'system';
+import {run, writeSettings} from '../nero-notes/nero-notes@LudaLunizz/run.js';
+
+const loop = new GLib.MainLoop(null, false);
+const assert = (c, m) => { if (!c) { printerr(`FAIL: ${m}`); System.exit(1); } };
+(async () => {
+    let r = await run(['sh', '-c', 'echo 3; echo oops >&2']);
+    assert(r.ok && r.out === '3\noops', `stdout+stderr: ${JSON.stringify(r)}`);
+    r = await run(['sh', '-c', 'exit 4']);
+    assert(!r.ok, 'a failing command is not ok');
+    r = await run(['/nonexistent/nero-notes', 'status']);
+    assert(!r.ok && r.out.length > 0, 'a missing program is not ok and says why');
+    writeSettings(0.55);
+    const path = GLib.build_filenamev([GLib.get_user_config_dir(), 'nero-notes', 'settings.json']);
+    const [, bytes] = GLib.file_get_contents(path);
+    assert(JSON.parse(new TextDecoder().decode(bytes)).opacity === 0.55, 'opacity written');
+    print('test-notes-run ok');
+    loop.quit();
+})().catch(e => { printerr(e); System.exit(1); });
+loop.run();

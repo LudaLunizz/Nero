@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.nero-notes" path="/org/gnome/shell/extensions/nero-notes/">
+    <key name="show-eye" type="b">
+      <default>true</default>
+      <summary>Show the eye in the top bar</summary>
+      <description>Click: show or hide every note. Right-click: the notes menu (service start, stop, restart, settings).</description>
+    </key>
+    <key name="opacity" type="d">
+      <range min="0.3" max="1.0"/>
+      <default>1.0</default>
+      <summary>Note opacity</summary>
+      <description>How solid the note paper is (the text stays solid). Written to ~/.config/nero-notes/settings.json, which the open notes follow.</description>
+    </key>
+  </schema>
+</schemalist>

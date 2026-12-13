@@ -1,0 +1,157 @@
+// Nero Notes: an eye in the top bar for the nero-notes sticky notes.
+//   click        show every note (hidden ones too) or hide them all
+//   right-click  menu: show, hide, new note, start / stop / restart the
+//                nero-notes service, settings
+// The eye is open while notes are on screen, shut while none are, and dimmed
+// while the service is not running.
+import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
+import St from 'gi://St';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {SERVICE, notes, state, systemctl, writeSettings} from './run.js';
+
+const POLL_SECONDS = 5;
+
+const Eye = GObject.registerClass(
+class NeroNotesEye extends PanelMenu.Button {
+    _init(ext) {
+        // no built-in menu: its click gesture would open it on the left click too
+        super._init(0.5, 'Nero Notes', true);
+        this._ext = ext;
+        this._icon = new St.Icon({icon_name: 'view-reveal-symbolic', style_class: 'system-status-icon'});
+        this.add_child(this._icon);
+
+        this._menu = new PopupMenu.PopupMenu(this, 0.5, St.Side.TOP);
+        this._menu.actor.add_style_class_name('panel-menu');
+        Main.uiGroup.add_child(this._menu.actor);
+        this._menu.actor.hide();
+        this._manager = new PopupMenu.PopupMenuManager(this);
+        this._manager.addMenu(this._menu);
+        this._menu.connect('open-state-changed', (_m, open) => {
+            if (open) {
+                this.add_style_pseudo_class('active');
+                this._build();
+            } else {
+                this.remove_style_pseudo_class('active');
+            }
+        });
+
+        this.connect('button-press-event', (_a, event) => {
+            const b = event.get_button();
+            if (b === Clutter.BUTTON_PRIMARY) {
+                this._toggle();
+                return Clutter.EVENT_STOP;
+            }
+            if (b === Clutter.BUTTON_SECONDARY) {
+                this._menu.toggle();
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
+        this.connect('destroy', () => this._menu.destroy());
+        this.refresh();
+    }
+
+    _apply(s) {
+        this._state = s;
+        this._icon.icon_name = s.open > 0 ? 'view-reveal-symbolic' : 'view-conceal-symbolic';
+        this.opacity = s.running ? 255 : 120;
+    }
+
+    async refresh() {
+        const s = await state();
+        if (this._ext._eye === this)
+            this._apply(s);
+    }
+
+    async _do(promise, what) {
+        const r = await promise;
+        if (!r.ok)
+            Main.notify('Nero Notes', `${what} failed${r.out ? `: ${r.out}` : ''}`);
+        // the notes fade and save for a moment before their lock changes
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 600, () => {
+            this.refresh();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _toggle() {
+        if ((this._state?.open ?? 0) > 0)
+            this._do(notes('hide'), 'Hiding the notes');
+        else
+            this._do(notes('show'), 'Showing the notes');
+    }
+
+    _build() {
+        const m = this._menu;
+        m.removeAll();
+        const s = this._state ?? {open: 0, running: false, installed: false};
+        if (!s.installed) {
+            m.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('nero-notes is not installed'));
+        } else {
+            m.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(
+                `${s.open} note${s.open === 1 ? '' : 's'} open · service ${s.running ? 'running' : 'stopped'}`));
+        }
+        m.addAction('Show notes', () => this._do(notes('show'), 'Showing the notes'));
+        m.addAction('Hide notes', () => this._do(notes('hide'), 'Hiding the notes'));
+        m.addAction('New note', () => this._do(notes('new'), 'A new note'));
+        m.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        if (s.running) {
+            m.addAction('Restart the notes service', () => this._do(systemctl('restart', SERVICE), 'Restart'));
+            m.addAction('Stop the notes service', () => this._do(systemctl('stop', SERVICE), 'Stop'));
+        } else {
+            m.addAction('Start the notes service', () => this._do(systemctl('start', SERVICE), 'Start'));
+        }
+        m.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        m.addAction('Settings', () => this._ext.openPreferences());
+    }
+});
+
+export default class NeroNotesExtension extends Extension {
+    enable() {
+        this._settings = this.getSettings();
+        this._settings.connectObject(
+            'changed::show-eye', () => this._showEye(),
+            'changed::opacity', () => this._writeSettings(),
+            this);
+        this._writeSettings();
+        this._showEye();
+        this._poll = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, POLL_SECONDS, () => {
+            this._eye?.refresh();
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    disable() {
+        GLib.source_remove(this._poll);
+        this._poll = 0;
+        this._settings.disconnectObject(this);
+        this._settings = null;
+        this._eye?.destroy();
+        this._eye = null;
+    }
+
+    _writeSettings() {
+        try {
+            writeSettings(this._settings.get_double('opacity'));
+        } catch (e) {
+            console.warn(`nero-notes: cannot write the notes settings: ${e.message}`);
+        }
+    }
+
+    // first in the right box: next to the clock and its bell
+    _showEye() {
+        const on = this._settings.get_boolean('show-eye');
+        if (on && !this._eye) {
+            this._eye = new Eye(this);
+            Main.panel.addToStatusArea(this.uuid, this._eye, 0, 'right');
+        } else if (!on && this._eye) {
+            this._eye.destroy();
+            this._eye = null;
+        }
+    }
+}
