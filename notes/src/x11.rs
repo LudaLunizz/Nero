@@ -45,7 +45,11 @@ pub fn prepare_unmapped(
     }
     // all workspaces, or the one the note was on (else the window manager picks the
     // current one)
-    let on = if all_workspaces { Some(ALL_DESKTOPS) } else { workspace };
+    let on = if all_workspaces {
+        Some(ALL_DESKTOPS)
+    } else {
+        workspace
+    };
     if let Some(n) = on {
         let desktop = atom(b"_NET_WM_DESKTOP")?;
         conn.change_property32(PropMode::REPLACE, win, desktop, AtomEnum::CARDINAL, &[n])?;
@@ -53,7 +57,8 @@ pub fn prepare_unmapped(
     let state = atom(b"_NET_WM_STATE")?;
     // checked (one round trip): the server has taken every property before winit maps
     // the window on its own connection, which the server need not order after ours
-    conn.change_property32(PropMode::REPLACE, win, state, AtomEnum::ATOM, &states)?.check()?;
+    conn.change_property32(PropMode::REPLACE, win, state, AtomEnum::ATOM, &states)?
+        .check()?;
     Ok(())
 }
 
@@ -63,9 +68,20 @@ const ALL_DESKTOPS: u32 = 0xFFFF_FFFF;
 /// The workspace a window is on, or None (on all of them, or not known).
 pub fn desktop_of(win: u32) -> Option<u32> {
     let (conn, _) = x11rb::connect(None).ok()?;
-    let atom = conn.intern_atom(false, b"_NET_WM_DESKTOP").ok()?.reply().ok()?.atom;
-    let r = conn.get_property(false, win, atom, AtomEnum::CARDINAL, 0, 1).ok()?.reply().ok()?;
-    r.value32().and_then(|mut v| v.next()).filter(|&n| n != ALL_DESKTOPS)
+    let atom = conn
+        .intern_atom(false, b"_NET_WM_DESKTOP")
+        .ok()?
+        .reply()
+        .ok()?
+        .atom;
+    let r = conn
+        .get_property(false, win, atom, AtomEnum::CARDINAL, 0, 1)
+        .ok()?
+        .reply()
+        .ok()?;
+    r.value32()
+        .and_then(|mut v| v.next())
+        .filter(|&n| n != ALL_DESKTOPS)
 }
 
 /// Marks a note window that is in the note group (Ctrl+click), read by the note that
@@ -77,7 +93,8 @@ pub fn set_grouped(win: u32, grouped: bool) -> Result<(), Box<dyn std::error::Er
     let (conn, _) = x11rb::connect(None)?;
     let atom = conn.intern_atom(false, GROUP_ATOM)?.reply()?.atom;
     if grouped {
-        conn.change_property32(PropMode::REPLACE, win, atom, AtomEnum::CARDINAL, &[1])?.check()?;
+        conn.change_property32(PropMode::REPLACE, win, atom, AtomEnum::CARDINAL, &[1])?
+            .check()?;
     } else {
         conn.delete_property(win, atom)?.check()?;
     }
@@ -127,7 +144,12 @@ impl GroupMove {
                 .next()
         };
         let current = atom(b"_NET_CURRENT_DESKTOP").ok().and_then(|a| {
-            conn.get_property(false, root, a, AtomEnum::CARDINAL, 0, 1).ok()?.reply().ok()?.value32()?.next()
+            conn.get_property(false, root, a, AtomEnum::CARDINAL, 0, 1)
+                .ok()?
+                .reply()
+                .ok()?
+                .value32()?
+                .next()
         });
         let visible = |w: u32| match (current, desktop_of(w)) {
             (Some(cur), Some(d)) => d == cur || d == 0xFFFF_FFFF,
@@ -138,7 +160,10 @@ impl GroupMove {
         let mut wins = vec![(win, x, y)];
         for w in clients.into_iter().filter(|&w| w != win) {
             // a window closed meanwhile: skipped
-            let Ok(r) = conn.get_property(false, w, group, AtomEnum::CARDINAL, 0, 1)?.reply() else {
+            let Ok(r) = conn
+                .get_property(false, w, group, AtomEnum::CARDINAL, 0, 1)?
+                .reply()
+            else {
                 continue;
             };
             if r.value32().and_then(|mut v| v.next()) != Some(1) || !visible(w) {
@@ -149,7 +174,13 @@ impl GroupMove {
             }
         }
         let pointer = (x + press.0, y + press.1);
-        Ok(Self { conn, root, pointer, last: pointer, wins })
+        Ok(Self {
+            conn,
+            root,
+            pointer,
+            last: pointer,
+            wins,
+        })
     }
 
     /// Move every window by however far the pointer has moved since the start.
@@ -163,7 +194,8 @@ impl GroupMove {
         let (dx, dy) = (now.0 - self.pointer.0, now.1 - self.pointer.1);
         for &(w, x, y) in &self.wins {
             // a note closed meanwhile only gives an error event, which is not read
-            self.conn.configure_window(w, &ConfigureWindowAux::new().x(x + dx).y(y + dy))?;
+            self.conn
+                .configure_window(w, &ConfigureWindowAux::new().x(x + dx).y(y + dy))?;
         }
         self.conn.flush()?;
         // throw away the error events of closed notes, else the queue grows per call
@@ -200,7 +232,17 @@ pub fn monitors_points() -> Option<Vec<[f32; 4]>> {
         .monitors
         .iter()
         .filter(|m| m.width > 0 && m.height > 0)
-        .map(|m| (m.primary, [m.x as f32 / k, m.y as f32 / k, m.width as f32 / k, m.height as f32 / k]))
+        .map(|m| {
+            (
+                m.primary,
+                [
+                    m.x as f32 / k,
+                    m.y as f32 / k,
+                    m.width as f32 / k,
+                    m.height as f32 / k,
+                ],
+            )
+        })
         .collect();
     mons.sort_by_key(|(primary, _)| !primary);
     (!mons.is_empty()).then(|| mons.into_iter().map(|(_, m)| m).collect())
@@ -241,8 +283,15 @@ fn randr_primary_factor() -> Option<f64> {
     let (conn, screen) = x11rb::connect(None).ok()?;
     let root = conn.setup().roots[screen].root;
     let r = conn.randr_get_monitors(root, true).ok()?.reply().ok()?;
-    let m = r.monitors.iter().find(|m| m.primary).or(r.monitors.first())?;
-    Some(dpi_factor((m.width.into(), m.height.into()), (m.width_in_millimeters, m.height_in_millimeters)))
+    let m = r
+        .monitors
+        .iter()
+        .find(|m| m.primary)
+        .or(r.monitors.first())?;
+    Some(dpi_factor(
+        (m.width.into(), m.height.into()),
+        (m.width_in_millimeters, m.height_in_millimeters),
+    ))
 }
 
 fn dpi_factor((w_px, h_px): (u32, u32), (w_mm, h_mm): (u32, u32)) -> f64 {
@@ -259,14 +308,26 @@ fn dpi_factor((w_px, h_px): (u32, u32), (w_mm, h_mm): (u32, u32)) -> f64 {
 fn xft_dpi() -> Option<f64> {
     let (conn, screen) = x11rb::connect(None).ok()?;
     let root = conn.setup().roots[screen].root;
-    let r = conn.get_property(false, root, AtomEnum::RESOURCE_MANAGER, AtomEnum::STRING, 0, 1 << 16).ok()?.reply().ok()?;
+    let r = conn
+        .get_property(
+            false,
+            root,
+            AtomEnum::RESOURCE_MANAGER,
+            AtomEnum::STRING,
+            0,
+            1 << 16,
+        )
+        .ok()?
+        .reply()
+        .ok()?;
     parse_xft_dpi(&String::from_utf8_lossy(&r.value))
 }
 
 fn parse_xft_dpi(res: &str) -> Option<f64> {
-    res.lines().find_map(|l| l.strip_prefix("Xft.dpi:")).and_then(|v| v.trim().parse().ok())
+    res.lines()
+        .find_map(|l| l.strip_prefix("Xft.dpi:"))
+        .and_then(|v| v.trim().parse().ok())
 }
-
 
 /// Whether a window of process `pid` is managed (listed by the window manager, so it
 /// is on screen): `_NET_WM_PID` of every window in `_NET_CLIENT_LIST`.
@@ -286,7 +347,12 @@ pub fn pid_has_window(pid: u32) -> Result<bool, Box<dyn std::error::Error>> {
         .unwrap_or_default();
     for w in clients {
         // a window closed meanwhile: skipped
-        let Ok(r) = conn.get_property(false, w, wm_pid, AtomEnum::CARDINAL, 0, 1)?.reply() else { continue };
+        let Ok(r) = conn
+            .get_property(false, w, wm_pid, AtomEnum::CARDINAL, 0, 1)?
+            .reply()
+        else {
+            continue;
+        };
         if r.value32().and_then(|mut v| v.next()) == Some(pid) {
             return Ok(true);
         }
@@ -324,7 +390,10 @@ mod tests {
 
     #[test]
     fn xft_dpi_is_read_from_the_resources() {
-        assert_eq!(super::parse_xft_dpi("Xcursor.size:\t24\nXft.dpi:\t192\n"), Some(192.0));
+        assert_eq!(
+            super::parse_xft_dpi("Xcursor.size:\t24\nXft.dpi:\t192\n"),
+            Some(192.0)
+        );
         assert_eq!(super::parse_xft_dpi("Xcursor.size:\t24\n"), None);
     }
 }

@@ -155,7 +155,9 @@ pub fn wait_for_key() {
         match crate::crypt::init() {
             Ok(()) => return,
             Err(e @ (crate::crypt::KeyError::Missing | crate::crypt::KeyError::WrongKey)) => {
-                eprintln!("nero-notes: {e}; restore it with `nero-notes restore-key <recovery code>`");
+                eprintln!(
+                    "nero-notes: {e}; restore it with `nero-notes restore-key <recovery code>`"
+                );
                 std::process::exit(1);
             }
             Err(e) if i == 19 => {
@@ -180,7 +182,9 @@ fn lock_note(path: &Path, wait: Duration) -> Option<File> {
     loop {
         match f.try_lock() {
             Ok(()) => return Some(f),
-            Err(TryLockError::WouldBlock) if Instant::now() < until => std::thread::sleep(Duration::from_millis(100)),
+            Err(TryLockError::WouldBlock) if Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(100))
+            }
             Err(TryLockError::WouldBlock) => return None,
             // not opened: a second window on the same note (both save, the last wins and
             // the other's text is lost) is worse than a note that stays shut on a mount
@@ -221,7 +225,9 @@ fn hide_marker() -> std::path::PathBuf {
 }
 
 fn hide_marker_time() -> Option<std::time::SystemTime> {
-    std::fs::metadata(hide_marker()).and_then(|m| m.modified()).ok()
+    std::fs::metadata(hide_marker())
+        .and_then(|m| m.modified())
+        .ok()
 }
 
 const FADE: Duration = Duration::from_millis(200);
@@ -334,7 +340,9 @@ impl NoteApp {
     fn new(note: Note, lock: File) -> Self {
         // the settings file's time first, then its opacity: a save in between is then
         // seen at the first check (it only took a baseline there)
-        let settings_time = std::fs::metadata(store::settings_file()).and_then(|m| m.modified()).ok();
+        let settings_time = std::fs::metadata(store::settings_file())
+            .and_then(|m| m.modified())
+            .ok();
         let opacity = store::read_note_opacity().unwrap_or(1.0);
         Self {
             saved: note.clone(),
@@ -381,7 +389,9 @@ impl NoteApp {
 
     /// Fade the whole note in after it opens and out before a hide closes it.
     fn apply_fade(&mut self, ui: &mut egui::Ui) {
-        let Some((out, since)) = self.fade else { return };
+        let Some((out, since)) = self.fade else {
+            return;
+        };
         let t = (since.elapsed().as_secs_f32() / FADE.as_secs_f32()).min(1.0);
         ui.multiply_opacity(if out { 1.0 - t } else { t });
         if t < 1.0 {
@@ -433,7 +443,10 @@ impl NoteApp {
         let (paper, header) = theme::NOTE_COLORS[self.note.color % theme::NOTE_COLORS.len()];
         let o = store::clamp_note_opacity(self.opacity);
         // header a bit more solid than the paper so the buttons stay easy to see
-        (paper.gamma_multiply(o), header.gamma_multiply((o + 0.15).min(1.0)))
+        (
+            paper.gamma_multiply(o),
+            header.gamma_multiply((o + 0.15).min(1.0)),
+        )
     }
 
     /// False when the note could not be written (the text is then only in this window).
@@ -480,7 +493,9 @@ impl NoteApp {
         if !self.note.all_workspaces
             && self.frames > 3
             && let Some(win) = self.xid
-            && self.workspace_checked.is_none_or(|t| t.elapsed() > Duration::from_secs(5))
+            && self
+                .workspace_checked
+                .is_none_or(|t| t.elapsed() > Duration::from_secs(5))
         {
             self.workspace_checked = Some(Instant::now());
             if let Some(n) = x11::desktop_of(win) {
@@ -661,7 +676,12 @@ impl NoteApp {
                 // hidden meanwhile, so the window manager dropped its states (all
                 // workspaces, on top): set them again before it shows, as at a start
                 if let Some(win) = self.xid
-                    && let Err(e) = x11::prepare_unmapped(win, self.note.on_top, self.note.all_workspaces, self.note.workspace)
+                    && let Err(e) = x11::prepare_unmapped(
+                        win,
+                        self.note.on_top,
+                        self.note.all_workspaces,
+                        self.note.workspace,
+                    )
                 {
                     eprintln!("nero-notes: window setup failed: {e}");
                 }
@@ -680,7 +700,9 @@ impl NoteApp {
     /// on the lock alone: a new window can still fail after locking (no display, GL),
     /// and the lock can be held by someone else for a moment.
     fn follow_reopen(&mut self, ctx: &egui::Context) {
-        let Some((pid, gone, since)) = &self.reopening else { return };
+        let Some((pid, gone, since)) = &self.reopening else {
+            return;
+        };
         let (pid, gone, since) = (*pid, gone.load(std::sync::atomic::Ordering::SeqCst), *since);
         // a lock held elsewhere = the new window has it (a probe that gets it lets go at
         // once): the fallback where X cannot tell (a --wayland note is no X client)
@@ -720,7 +742,11 @@ impl NoteApp {
 
     fn start_group_move(&mut self, ctx: &egui::Context) {
         let Some(win) = self.xid else { return };
-        let press = ctx.input(|i| i.pointer.press_origin().map(|p| p.to_vec2() * i.pixels_per_point));
+        let press = ctx.input(|i| {
+            i.pointer
+                .press_origin()
+                .map(|p| p.to_vec2() * i.pixels_per_point)
+        });
         let Some(press) = press else { return };
         match x11::GroupMove::start(win, (press.x.round() as i32, press.y.round() as i32)) {
             Ok(m) => self.group_move = Some(m),
@@ -779,7 +805,12 @@ impl eframe::App for NoteApp {
         self.shown = true;
         if let Some(win) = x11::window_id(frame) {
             self.xid = Some(win);
-            match x11::prepare_unmapped(win, self.note.on_top, self.note.all_workspaces, self.note.workspace) {
+            match x11::prepare_unmapped(
+                win,
+                self.note.on_top,
+                self.note.all_workspaces,
+                self.note.workspace,
+            ) {
                 Ok(()) => {}
                 Err(e) => eprintln!("nero-notes: window setup failed: {e}"),
             }
@@ -843,44 +874,57 @@ impl eframe::App for NoteApp {
             .show(ui, |ui| {
                 if let Some(e) = &self.save_err {
                     ui.label(
-                        RichText::new(format!("⚠ {e}. Close again to close anyway (the text is then lost)."))
-                            .small()
-                            .color(theme::OVERDUE),
+                        RichText::new(format!(
+                            "⚠ {e}. Close again to close anyway (the text is then lost)."
+                        ))
+                        .small()
+                        .color(theme::OVERDUE),
                     );
                 }
                 // not a failed save: the text is safe, so no close warning, and it goes away
-                if self.info.as_ref().is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(8)) {
+                if self
+                    .info
+                    .as_ref()
+                    .is_some_and(|(_, at)| at.elapsed() > Duration::from_secs(8))
+                {
                     self.info = None;
                 }
                 if let Some((m, at)) = &self.info {
-                    ui.label(RichText::new(format!("⚠ {m}")).small().color(theme::OVERDUE));
-                    ui.ctx().request_repaint_after(Duration::from_secs(8).saturating_sub(at.elapsed()));
+                    ui.label(
+                        RichText::new(format!("⚠ {m}"))
+                            .small()
+                            .color(theme::OVERDUE),
+                    );
+                    ui.ctx()
+                        .request_repaint_after(Duration::from_secs(8).saturating_sub(at.elapsed()));
                 }
                 // scrolls: text taller than the note ran past the bottom, the caret out of
                 // sight, and a note taller than the screen could never be read in full
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    // the whole note at least (inside the scroll area, so the bar fits)
-                    let size = ui.available_size();
-                    let text = ui.add(
-                        egui::TextEdit::multiline(&mut self.note.text)
-                            .id_salt("note-text")
-                            .frame(egui::Frame::NONE)
-                            .font(egui::FontId::proportional(17.0))
-                            .text_color(theme::NOTE_INK)
-                            .hint_text("Write here…")
-                            .lock_focus(true)
-                            .desired_width(f32::INFINITY)
-                            .min_size(size),
-                    );
-                    // asked for over the first frames: the window is hidden until its
-                    // properties are set, and a request made while it is not up is lost
-                    if self.focus_text {
-                        text.request_focus();
-                        if self.frames > 20 || text.has_focus() && self.frames > 6 {
-                            self.focus_text = false;
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        // the whole note at least (inside the scroll area, so the bar fits)
+                        let size = ui.available_size();
+                        let text = ui.add(
+                            egui::TextEdit::multiline(&mut self.note.text)
+                                .id_salt("note-text")
+                                .frame(egui::Frame::NONE)
+                                .font(egui::FontId::proportional(17.0))
+                                .text_color(theme::NOTE_INK)
+                                .hint_text("Write here…")
+                                .lock_focus(true)
+                                .desired_width(f32::INFINITY)
+                                .min_size(size),
+                        );
+                        // asked for over the first frames: the window is hidden until its
+                        // properties are set, and a request made while it is not up is lost
+                        if self.focus_text {
+                            text.request_focus();
+                            if self.frames > 20 || text.has_focus() && self.frames > 6 {
+                                self.focus_text = false;
+                            }
                         }
-                    }
-                });
+                    });
             });
 
         // resize grip, bottom-right corner
@@ -958,7 +1002,11 @@ mod tests {
     fn a_held_note_lock_reads_as_open() {
         // a name of its own: the pid alone was reused by a later run after one that died
         // before it cleaned up
-        let p = std::env::temp_dir().join(format!("nero-notes-open-{}-{}.lock", std::process::id(), uuid::Uuid::new_v4().simple()));
+        let p = std::env::temp_dir().join(format!(
+            "nero-notes-open-{}-{}.lock",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
         assert!(!super::is_open(&p)); // no lock file: not open, and none is made
         assert!(!p.exists());
         let held = super::lock_note(&p, std::time::Duration::ZERO).unwrap();
@@ -982,22 +1030,43 @@ mod tests {
         // 2560x1440 primary, 1920x1080 to its right: below 1080 on the right is no monitor
         let mons = [[0.0, 0.0, 2560.0, 1440.0], [2560.0, 0.0, 1920.0, 1080.0]];
         let size = [260.0, 240.0];
-        assert_eq!(keep_on_monitors([3000.0, 1200.0], size, &mons), [2300.0, 1200.0]);
+        assert_eq!(
+            keep_on_monitors([3000.0, 1200.0], size, &mons),
+            [2300.0, 1200.0]
+        );
         // on the right monitor, or partly over its edge: left where it is
-        assert_eq!(keep_on_monitors([3000.0, 500.0], size, &mons), [3000.0, 500.0]);
-        assert_eq!(keep_on_monitors([3000.0, 1000.0], size, &mons), [3000.0, 1000.0]);
+        assert_eq!(
+            keep_on_monitors([3000.0, 500.0], size, &mons),
+            [3000.0, 500.0]
+        );
+        assert_eq!(
+            keep_on_monitors([3000.0, 1000.0], size, &mons),
+            [3000.0, 1000.0]
+        );
     }
 
     #[test]
     fn a_note_from_an_unplugged_monitor_comes_back() {
         let desk = (1920, 1080);
         // on the desktop: left alone
-        assert_eq!(keep_on_desktop([100.0, 50.0], [260.0, 240.0], desk), [100.0, 50.0]);
+        assert_eq!(
+            keep_on_desktop([100.0, 50.0], [260.0, 240.0], desk),
+            [100.0, 50.0]
+        );
         // far to the right (a second monitor that is gone): 60 px of it stay in view
-        assert_eq!(keep_on_desktop([3000.0, 200.0], [260.0, 240.0], desk), [1860.0, 200.0]);
+        assert_eq!(
+            keep_on_desktop([3000.0, 200.0], [260.0, 240.0], desk),
+            [1860.0, 200.0]
+        );
         // below the bottom and far to the left
-        assert_eq!(keep_on_desktop([-900.0, 5000.0], [260.0, 240.0], desk), [-200.0, 1040.0]);
+        assert_eq!(
+            keep_on_desktop([-900.0, 5000.0], [260.0, 240.0], desk),
+            [-200.0, 1040.0]
+        );
         // not a number
-        assert_eq!(keep_on_desktop([f32::NAN, 1.0], [260.0, 240.0], desk), [60.0, 60.0]);
+        assert_eq!(
+            keep_on_desktop([f32::NAN, 1.0], [260.0, 240.0], desk),
+            [60.0, 60.0]
+        );
     }
 }

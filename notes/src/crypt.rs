@@ -71,7 +71,13 @@ fn seal_v2(key: &[u8; 32], label: &str, plain: &[u8]) -> io::Result<Vec<u8>> {
     let nonce = random::<24>()?;
     let aad = aad_for(label);
     let ct = XChaCha20Poly1305::new(Key::from_slice(key))
-        .encrypt(XNonce::from_slice(&nonce), Payload { msg: plain, aad: &aad })
+        .encrypt(
+            XNonce::from_slice(&nonce),
+            Payload {
+                msg: plain,
+                aad: &aad,
+            },
+        )
         .map_err(|_| io::Error::other("encryption failed"))?;
     let mut out = Vec::with_capacity(MAGIC2.len() + 24 + ct.len());
     out.extend_from_slice(MAGIC2);
@@ -81,10 +87,18 @@ fn seal_v2(key: &[u8; 32], label: &str, plain: &[u8]) -> io::Result<Vec<u8>> {
 }
 
 /// Open a data file: v2 bound to `label`, or v1 while `allow_v1`.
-pub(crate) fn open_any(key: &[u8; 32], label: &str, bytes: &[u8], allow_v1: bool) -> io::Result<Zeroizing<Vec<u8>>> {
+pub(crate) fn open_any(
+    key: &[u8; 32],
+    label: &str,
+    bytes: &[u8],
+    allow_v1: bool,
+) -> io::Result<Zeroizing<Vec<u8>>> {
     if bytes.starts_with(MAGIC2) {
         if bytes.len() < MAGIC2.len() + 24 + 16 {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "not an encrypted notes file"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "not an encrypted notes file",
+            ));
         }
         let (nonce, ct) = bytes[MAGIC2.len()..].split_at(24);
         let aad = aad_for(label);
@@ -92,11 +106,17 @@ pub(crate) fn open_any(key: &[u8; 32], label: &str, bytes: &[u8], allow_v1: bool
             .decrypt(XNonce::from_slice(nonce), Payload { msg: ct, aad: &aad })
             .map(Zeroizing::new)
             .map_err(|_| {
-                io::Error::new(io::ErrorKind::InvalidData, "cannot be decrypted (damaged, another key, or another file's)")
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "cannot be decrypted (damaged, another key, or another file's)",
+                )
             });
     }
     if bytes.starts_with(MAGIC) && !allow_v1 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "old file format, not accepted"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "old file format, not accepted",
+        ));
     }
     open_with(key, bytes)
 }
@@ -104,13 +124,17 @@ pub(crate) fn open_any(key: &[u8; 32], label: &str, bytes: &[u8], allow_v1: bool
 /// Encrypt a data file (named `label`) with the data key. Fails when [`init`] has not
 /// succeeded: notes are never written in plain text.
 pub fn seal_file(label: &str, plain: &[u8]) -> io::Result<Vec<u8>> {
-    let key = KEY.get().ok_or_else(|| io::Error::other("the data key is not loaded"))?;
+    let key = KEY
+        .get()
+        .ok_or_else(|| io::Error::other("the data key is not loaded"))?;
     seal_v2(key, label, plain)
 }
 
 /// Decrypt a data file named `label`.
 pub fn open_file(label: &str, bytes: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
-    let key = KEY.get().ok_or_else(|| io::Error::other("the data key is not loaded"))?;
+    let key = KEY
+        .get()
+        .ok_or_else(|| io::Error::other("the data key is not loaded"))?;
     open_any(key, label, bytes, false)
 }
 
@@ -131,7 +155,13 @@ fn random<const N: usize>() -> io::Result<[u8; N]> {
 fn seal_with(key: &[u8; 32], plain: &[u8]) -> io::Result<Vec<u8>> {
     let nonce = random::<24>()?;
     let ct = XChaCha20Poly1305::new(Key::from_slice(key))
-        .encrypt(XNonce::from_slice(&nonce), Payload { msg: plain, aad: AAD })
+        .encrypt(
+            XNonce::from_slice(&nonce),
+            Payload {
+                msg: plain,
+                aad: AAD,
+            },
+        )
         .map_err(|_| io::Error::other("encryption failed"))?;
     let mut out = Vec::with_capacity(MAGIC.len() + 24 + ct.len());
     out.extend_from_slice(MAGIC);
@@ -142,13 +172,21 @@ fn seal_with(key: &[u8; 32], plain: &[u8]) -> io::Result<Vec<u8>> {
 
 fn open_with(key: &[u8; 32], bytes: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
     if !is_encrypted(bytes) || bytes.len() < MAGIC.len() + 24 + 16 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "not an encrypted notes file"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "not an encrypted notes file",
+        ));
     }
     let (nonce, ct) = bytes[MAGIC.len()..].split_at(24);
     XChaCha20Poly1305::new(Key::from_slice(key))
         .decrypt(XNonce::from_slice(nonce), Payload { msg: ct, aad: AAD })
         .map(Zeroizing::new)
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "cannot be decrypted (damaged or another key)"))
+        .map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "cannot be decrypted (damaged or another key)",
+            )
+        })
 }
 
 // ------------------------------------------------------------------ keyring
@@ -224,11 +262,15 @@ fn with_retry<T>(mut step: impl FnMut() -> Result<T, KeyError>) -> Result<T, Key
 }
 
 /// The key stored in the keyring under `attrs`, if any.
-fn keyring_get(attrs: &HashMap<&'static str, String>) -> Result<Option<Zeroizing<[u8; 32]>>, KeyError> {
+fn keyring_get(
+    attrs: &HashMap<&'static str, String>,
+) -> Result<Option<Zeroizing<[u8; 32]>>, KeyError> {
     with_retry(|| keyring_get_once(attrs))
 }
 
-fn keyring_get_once(attrs: &HashMap<&'static str, String>) -> Result<Option<Zeroizing<[u8; 32]>>, KeyError> {
+fn keyring_get_once(
+    attrs: &HashMap<&'static str, String>,
+) -> Result<Option<Zeroizing<[u8; 32]>>, KeyError> {
     block_on(async {
         let kr = oo7::Keyring::new().await.map_err(kr_err)?;
         // the login keyring is normally open already; this asks only when it is locked
@@ -236,7 +278,9 @@ fn keyring_get_once(attrs: &HashMap<&'static str, String>) -> Result<Option<Zero
             kr.unlock().await.map_err(kr_err)?;
         }
         let items = kr.search_items(attrs).await.map_err(kr_err)?;
-        let Some(item) = items.first() else { return Ok(None) };
+        let Some(item) = items.first() else {
+            return Ok(None);
+        };
         if item.is_locked().await.map_err(kr_err)? {
             item.unlock().await.map_err(kr_err)?;
         }
@@ -298,12 +342,17 @@ fn opens_data(key: &[u8; 32]) -> bool {
     let files = sealed_files();
     files.is_empty()
         || files.iter().any(|p| {
-            std::fs::read(p).is_ok_and(|b| open_any(key, &crate::store::label_of(p), &b, false).is_ok())
+            std::fs::read(p)
+                .is_ok_and(|b| open_any(key, &crate::store::label_of(p), &b, false).is_ok())
         })
 }
 
 fn write_check(key: &[u8; 32]) -> Result<(), KeyError> {
-    crate::store::write_atomic(&check_file(), &seal_with(key, CHECK_TEXT).map_err(KeyError::Io)?).map_err(KeyError::Io)
+    crate::store::write_atomic(
+        &check_file(),
+        &seal_with(key, CHECK_TEXT).map_err(KeyError::Io)?,
+    )
+    .map_err(KeyError::Io)
 }
 
 fn verify(key: &[u8; 32]) -> Result<(), KeyError> {
@@ -312,7 +361,11 @@ fn verify(key: &[u8; 32]) -> Result<(), KeyError> {
             if !open_with(key, &b).is_ok_and(|p| p.as_slice() == CHECK_TEXT) {
                 return Err(KeyError::WrongKey);
             }
-            if opens_data(key) { Ok(()) } else { Err(KeyError::WrongKey) }
+            if opens_data(key) {
+                Ok(())
+            } else {
+                Err(KeyError::WrongKey)
+            }
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             if !opens_data(key) {
@@ -327,7 +380,9 @@ fn verify(key: &[u8; 32]) -> Result<(), KeyError> {
 /// The sealed notes (`notes/*.json` that start like an encrypted file).
 fn sealed_files() -> Vec<PathBuf> {
     use std::io::Read as _;
-    let Ok(rd) = std::fs::read_dir(crate::store::notes_dir()) else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(crate::store::notes_dir()) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for e in rd.flatten() {
         let p = e.path();
@@ -335,7 +390,11 @@ fn sealed_files() -> Vec<PathBuf> {
             continue;
         }
         let mut head = [0u8; 8];
-        if std::fs::File::open(&p).and_then(|mut f| f.read_exact(&mut head)).is_ok() && is_encrypted(&head) {
+        if std::fs::File::open(&p)
+            .and_then(|mut f| f.read_exact(&mut head))
+            .is_ok()
+            && is_encrypted(&head)
+        {
             out.push(p);
         }
     }
@@ -348,9 +407,14 @@ fn init_lock() -> Result<std::fs::File, KeyError> {
     let p = crate::store::data_dir().join("keyinit.lock");
     let f = {
         use std::os::unix::fs::OpenOptionsExt;
-        std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(&p)
+        std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .open(&p)
     }
-        .map_err(KeyError::Io)?;
+    .map_err(KeyError::Io)?;
     // Waits for the other process, but in short steps: a blocking flock restarts after a
     // signal, so a note waiting here would never see a stop request.
     loop {
@@ -363,7 +427,10 @@ fn init_lock() -> Result<std::fs::File, KeyError> {
             return Err(KeyError::Io(e));
         }
         if crate::quit::requested() {
-            return Err(KeyError::Io(io::Error::new(io::ErrorKind::Interrupted, "asked to quit while waiting for the key")));
+            return Err(KeyError::Io(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "asked to quit while waiting for the key",
+            )));
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
@@ -401,7 +468,11 @@ pub fn init() -> Result<(), KeyError> {
                 // only use a key the keyring really gives back
                 let k = match keyring_get(&attrs)? {
                     Some(back) if *back == *k => k,
-                    _ => return Err(KeyError::Keyring("the new key did not come back from the keyring".into())),
+                    _ => {
+                        return Err(KeyError::Keyring(
+                            "the new key did not come back from the keyring".into(),
+                        ));
+                    }
                 };
                 verify(&k)?; // writes the check file while the lock is held
                 let _ = KEY.set(k);
@@ -419,14 +490,17 @@ pub fn init() -> Result<(), KeyError> {
 pub fn restore(code: &str) -> Result<(), KeyError> {
     let key = decode_code(code).ok_or_else(|| KeyError::BadCode(code_problem(code)))?;
     if sealed_files().is_empty() && !check_file().exists() {
-        return Err(KeyError::Io(io::Error::other("there are no encrypted notes here")));
+        return Err(KeyError::Io(io::Error::other(
+            "there are no encrypted notes here",
+        )));
     }
     // the code must open the data itself; a check file from another key (data copied back
     // from a backup without it) is replaced
     if !opens_data(&key) {
         return Err(KeyError::WrongKey);
     }
-    let check_ok = std::fs::read(check_file()).is_ok_and(|b| open_with(&key, &b).is_ok_and(|p| p.as_slice() == CHECK_TEXT));
+    let check_ok = std::fs::read(check_file())
+        .is_ok_and(|b| open_with(&key, &b).is_ok_and(|p| p.as_slice() == CHECK_TEXT));
     if !check_ok {
         write_check(&key)?;
     }
@@ -475,11 +549,19 @@ fn encode_code(key: &[u8; 32]) -> Zeroizing<String> {
 /// What is wrong with a typed code, in words (it is 52 letters and digits without the
 /// letters I and O and the digits 0 and 1, which are left out so they cannot be mixed up).
 fn code_problem(code: &str) -> String {
-    let chars: Vec<char> = code.chars().filter(|c| !matches!(c, '-' | ' ' | '\n' | '\t')).collect();
-    if let Some(bad) = chars.iter().find(|c| !c.is_ascii() || !B32.contains(&(c.to_ascii_uppercase() as u8))) {
+    let chars: Vec<char> = code
+        .chars()
+        .filter(|c| !matches!(c, '-' | ' ' | '\n' | '\t'))
+        .collect();
+    if let Some(bad) = chars
+        .iter()
+        .find(|c| !c.is_ascii() || !B32.contains(&(c.to_ascii_uppercase() as u8)))
+    {
         return match bad {
             'I' | 'i' | 'O' | 'o' | '0' | '1' => {
-                format!("\"{bad}\" is not used in it (the letters I and O and the digits 0 and 1 are left out: check for a mix-up)")
+                format!(
+                    "\"{bad}\" is not used in it (the letters I and O and the digits 0 and 1 are left out: check for a mix-up)"
+                )
             }
             c => format!("\"{c}\" does not belong in it (letters and digits only)"),
         };
@@ -490,7 +572,10 @@ fn code_problem(code: &str) -> String {
 fn decode_code(code: &str) -> Option<Zeroizing<[u8; 32]>> {
     let mut key = Zeroizing::new([0u8; 32]);
     let (mut acc, mut bits, mut n) = (0u32, 0u32, 0usize);
-    for c in code.chars().filter(|c| !matches!(c, '-' | ' ' | '\n' | '\t')) {
+    for c in code
+        .chars()
+        .filter(|c| !matches!(c, '-' | ' ' | '\n' | '\t'))
+    {
         if !c.is_ascii() {
             return None; // `as u8` would turn U+0141 into 'A'
         }
@@ -525,9 +610,21 @@ mod tests {
         let code = encode_code(&key);
         assert!(decode_code(&code).is_some());
         // an O typed for the 0 that is not in the alphabet, a letter too many or few
-        let typo = code.replacen(code.chars().find(|c| c.is_ascii_alphabetic()).unwrap(), "O", 1);
-        assert!(code_problem(&typo).contains("not used"), "{}", code_problem(&typo));
-        assert!(code_problem(&code[..code.len() - 3]).contains("characters"), "{}", code_problem(&code[..code.len() - 3]));
+        let typo = code.replacen(
+            code.chars().find(|c| c.is_ascii_alphabetic()).unwrap(),
+            "O",
+            1,
+        );
+        assert!(
+            code_problem(&typo).contains("not used"),
+            "{}",
+            code_problem(&typo)
+        );
+        assert!(
+            code_problem(&code[..code.len() - 3]).contains("characters"),
+            "{}",
+            code_problem(&code[..code.len() - 3])
+        );
         assert!(code_problem("ABC-é").contains("does not belong"));
     }
 
@@ -537,17 +634,32 @@ mod tests {
     fn bus_io_errors_keep_their_reason_and_are_retried() {
         use oo7::dbus::{Error as D, ServiceError as S};
         use oo7::zbus::Error as Z;
-        let io = || std::sync::Arc::new(io::Error::new(io::ErrorKind::ConnectionReset, "connection reset by peer"));
+        let io = || {
+            std::sync::Arc::new(io::Error::new(
+                io::ErrorKind::ConnectionReset,
+                "connection reset by peer",
+            ))
+        };
         let wrapped = oo7::Error::DBus(D::Service(S::ZBus(Z::InputOutput(io()))));
         assert!(matches!(kr_err(wrapped), KeyError::Bus(w) if w.contains("connection reset")));
-        assert!(matches!(kr_err(oo7::Error::DBus(D::ZBus(Z::InputOutput(io())))), KeyError::Bus(_)));
+        assert!(matches!(
+            kr_err(oo7::Error::DBus(D::ZBus(Z::InputOutput(io())))),
+            KeyError::Bus(_)
+        ));
         // a dismissed unlock prompt is not retried (that would ask again and again)
-        assert!(matches!(kr_err(oo7::Error::DBus(D::Dismissed)), KeyError::Keyring(_)));
+        assert!(matches!(
+            kr_err(oo7::Error::DBus(D::Dismissed)),
+            KeyError::Keyring(_)
+        ));
 
         let mut tries = 0;
         let r: Result<(), KeyError> = with_retry(|| {
             tries += 1;
-            if tries < 3 { Err(KeyError::Bus("x".into())) } else { Ok(()) }
+            if tries < 3 {
+                Err(KeyError::Bus("x".into()))
+            } else {
+                Ok(())
+            }
         });
         assert!(r.is_ok() && tries == 3);
         let mut tries = 0;
@@ -578,11 +690,23 @@ mod tests {
         let k = [9u8; 32];
         let s = seal_v2(&k, "notes/a.json", b"note a").unwrap();
         assert!(is_encrypted(&s));
-        assert_eq!(open_any(&k, "notes/a.json", &s, false).unwrap().as_slice(), b"note a");
-        assert!(open_any(&k, "notes/b.json", &s, true).is_err(), "swapped file must not open");
+        assert_eq!(
+            open_any(&k, "notes/a.json", &s, false).unwrap().as_slice(),
+            b"note a"
+        );
+        assert!(
+            open_any(&k, "notes/b.json", &s, true).is_err(),
+            "swapped file must not open"
+        );
         let old = seal_with(&k, b"old").unwrap();
-        assert_eq!(open_any(&k, "x.json", &old, true).unwrap().as_slice(), b"old");
-        assert!(open_any(&k, "x.json", &old, false).is_err(), "v1 refused for our own notes");
+        assert_eq!(
+            open_any(&k, "x.json", &old, true).unwrap().as_slice(),
+            b"old"
+        );
+        assert!(
+            open_any(&k, "x.json", &old, false).is_err(),
+            "v1 refused for our own notes"
+        );
     }
 
     #[test]
@@ -594,7 +718,10 @@ mod tests {
         let code = encode_code(&k);
         assert_eq!(code.chars().filter(|c| *c != '-').count(), 52);
         assert_eq!(*decode_code(&code).unwrap(), k);
-        assert_eq!(*decode_code(&code.to_lowercase().replace('-', " ")).unwrap(), k);
+        assert_eq!(
+            *decode_code(&code.to_lowercase().replace('-', " ")).unwrap(),
+            k
+        );
         assert!(decode_code(&code[..code.len() - 2]).is_none());
         assert!(decode_code("I0").is_none());
     }

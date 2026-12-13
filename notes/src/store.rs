@@ -44,7 +44,11 @@ pub fn data_dir_in(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf 
     env("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .or_else(|| env("HOME").filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join(".local/share")))
+        .or_else(|| {
+            env("HOME")
+                .filter(|h| !h.is_empty())
+                .map(|h| PathBuf::from(h).join(".local/share"))
+        })
         .or_else(dirs::data_dir)
         .unwrap_or_else(|| PathBuf::from(".local/share"))
         .join("nero-notes")
@@ -73,7 +77,10 @@ pub fn make_data_private() -> io::Result<()> {
     let dir = data_dir();
     fs::create_dir_all(&dir)?;
     if foreign_folder(&dir) {
-        eprintln!("nero-notes: {} is not a nero-notes data folder (no keycheck.bin or notes in it): permissions left alone", dir.display());
+        eprintln!(
+            "nero-notes: {} is not a nero-notes data folder (no keycheck.bin or notes in it): permissions left alone",
+            dir.display()
+        );
         return Ok(());
     }
     make_private(&dir);
@@ -89,18 +96,24 @@ fn foreign_folder(dir: &Path) -> bool {
 }
 
 fn has_foreign_content(dir: &Path) -> bool {
-    let Ok(mut rd) = fs::read_dir(dir) else { return false };
+    let Ok(mut rd) = fs::read_dir(dir) else {
+        return false;
+    };
     if rd.next().is_none() {
         return false;
     }
-    !["keycheck.bin", "notes"].iter().any(|n| dir.join(n).exists())
+    !["keycheck.bin", "notes"]
+        .iter()
+        .any(|n| dir.join(n).exists())
 }
 
 /// [`make_data_private`] for `dir`. A file that cannot be changed is reported and the
 /// rest still done. Links are never followed.
 fn make_private(dir: &Path) {
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
-    let report = |p: &Path, e: io::Error| eprintln!("nero-notes: cannot make {} owner-only: {e}", p.display());
+    let report = |p: &Path, e: io::Error| {
+        eprintln!("nero-notes: cannot make {} owner-only: {e}", p.display())
+    };
     if let Err(e) = fs::set_permissions(dir, fs::Permissions::from_mode(0o700)) {
         report(dir, e);
     }
@@ -161,7 +174,9 @@ fn sweep_stale_tmp_in(root: &Path) -> usize {
         let mut n = 0;
         for e in rd.flatten() {
             let path = e.path();
-            let Ok(meta) = fs::symlink_metadata(&path) else { continue };
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
             if meta.is_dir() {
                 if depth > 0 {
                     n += sweep(&path, depth - 1);
@@ -169,9 +184,20 @@ fn sweep_stale_tmp_in(root: &Path) -> usize {
                 continue;
             }
             let name = e.file_name().to_string_lossy().into_owned();
-            let Some(pid) = tmp_pid_of(&name) else { continue };
-            let old = meta.modified().ok().and_then(|m| m.elapsed().ok()).is_some_and(|a| a > std::time::Duration::from_secs(600));
-            if meta.is_file() && old && pid != std::process::id() && !Path::new(&format!("/proc/{pid}")).exists() && fs::remove_file(&path).is_ok() {
+            let Some(pid) = tmp_pid_of(&name) else {
+                continue;
+            };
+            let old = meta
+                .modified()
+                .ok()
+                .and_then(|m| m.elapsed().ok())
+                .is_some_and(|a| a > std::time::Duration::from_secs(600));
+            if meta.is_file()
+                && old
+                && pid != std::process::id()
+                && !Path::new(&format!("/proc/{pid}")).exists()
+                && fs::remove_file(&path).is_ok()
+            {
                 n += 1;
             }
         }
@@ -204,7 +230,12 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let written = (|| {
         let mut f = {
             use std::os::unix::fs::OpenOptionsExt;
-            fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?
+            fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&tmp)?
         };
         f.write_all(bytes)?;
         f.sync_all()?;
@@ -231,7 +262,9 @@ pub fn spawn_reaped(cmd: &mut std::process::Command) -> io::Result<()> {
 }
 
 /// Like [`spawn_reaped`]: the child's pid, and a flag that turns true once it exited.
-pub fn spawn_watched(cmd: &mut std::process::Command) -> io::Result<(u32, std::sync::Arc<std::sync::atomic::AtomicBool>)> {
+pub fn spawn_watched(
+    cmd: &mut std::process::Command,
+) -> io::Result<(u32, std::sync::Arc<std::sync::atomic::AtomicBool>)> {
     let mut child = cmd.spawn()?;
     let pid = child.id();
     let gone = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -250,7 +283,9 @@ pub fn save_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
 
 /// `value` as JSON, in a buffer that is wiped when dropped. Its size is counted first,
 /// so the buffer never has to grow: a growing Vec frees its old (unwiped) copy.
-pub fn to_json_private<T: Serialize + ?Sized>(value: &T) -> io::Result<zeroize::Zeroizing<Vec<u8>>> {
+pub fn to_json_private<T: Serialize + ?Sized>(
+    value: &T,
+) -> io::Result<zeroize::Zeroizing<Vec<u8>>> {
     struct Count(usize);
     impl Write for Count {
         fn write(&mut self, b: &[u8]) -> io::Result<usize> {
@@ -273,7 +308,11 @@ pub fn to_json_private<T: Serialize + ?Sized>(value: &T) -> io::Result<zeroize::
 pub fn label_of(path: &Path) -> String {
     match path.strip_prefix(data_dir()) {
         Ok(rel) => rel.to_string_lossy().into_owned(),
-        Err(_) => path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+        Err(_) => path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
     }
 }
 
@@ -284,7 +323,10 @@ pub fn read_file(path: &Path) -> io::Result<zeroize::Zeroizing<Vec<u8>>> {
     if crate::crypt::is_encrypted(&bytes) {
         crate::crypt::open_file(&label_of(path), &bytes)
     } else {
-        Err(io::Error::new(io::ErrorKind::InvalidData, "a plain-text file, not written by nero-notes"))
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "a plain-text file, not written by nero-notes",
+        ))
     }
 }
 
@@ -306,7 +348,11 @@ pub fn keep_aside(path: &Path, why: &str) -> io::Result<()> {
         })
         .find(|p| fs::symlink_metadata(p).is_err())
         .ok_or_else(|| io::Error::other("no free name for the damaged copy"))?;
-    eprintln!("nero-notes: {} could not be used ({why}); kept as {}", path.display(), aside.display());
+    eprintln!(
+        "nero-notes: {} could not be used ({why}); kept as {}",
+        path.display(),
+        aside.display()
+    );
     fs::rename(path, &aside).inspect_err(|e| {
         eprintln!("nero-notes: cannot move {} aside ({e})", path.display());
     })
@@ -318,7 +364,10 @@ pub fn keep_aside(path: &Path, why: &str) -> io::Result<()> {
 /// carrying on with the default would save it over the real data.
 pub fn load_json<T: DeserializeOwned + Default>(path: &Path) -> T {
     try_load_json(path).unwrap_or_else(|e| {
-        eprintln!("nero-notes: cannot read {} ({e}); stopping so it is not overwritten", path.display());
+        eprintln!(
+            "nero-notes: cannot read {} ({e}); stopping so it is not overwritten",
+            path.display()
+        );
         std::process::exit(1);
     })
 }
@@ -361,7 +410,11 @@ pub fn settings_file() -> PathBuf {
 pub const NOTE_OPACITY_MIN: f32 = 0.3;
 
 pub fn clamp_note_opacity(v: f32) -> f32 {
-    if v.is_finite() { v.clamp(NOTE_OPACITY_MIN, 1.0) } else { 1.0 }
+    if v.is_finite() {
+        v.clamp(NOTE_OPACITY_MIN, 1.0)
+    } else {
+        1.0
+    }
 }
 
 /// Note opacity from the settings file. Read-only and quiet: None when the file cannot
@@ -492,8 +545,10 @@ mod tests {
             std::fs::write(&p, body).unwrap();
             keep_aside(&p, "test").unwrap();
         }
-        let mut kept: Vec<Vec<u8>> =
-            std::fs::read_dir(&dir).unwrap().map(|e| std::fs::read(e.unwrap().path()).unwrap()).collect();
+        let mut kept: Vec<Vec<u8>> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| std::fs::read(e.unwrap().path()).unwrap())
+            .collect();
         kept.sort();
         assert_eq!(kept, [b"one".to_vec(), b"two".to_vec()]);
         // nothing to move: an error, so the caller does not go on with a default
@@ -540,17 +595,27 @@ mod tests {
     fn atomic_roundtrip_and_damaged_file() {
         let dir = std::env::temp_dir().join(format!("nero-notes-test-{}", uuid::Uuid::new_v4()));
         let p = dir.join("x.json");
-        let note = Note { text: "plain-title-marker".into(), ..Default::default() };
+        let note = Note {
+            text: "plain-title-marker".into(),
+            ..Default::default()
+        };
         crate::crypt::set_test_key();
         save_json(&p, &note).unwrap();
         let raw = fs::read(&p).unwrap();
-        assert!(crate::crypt::is_encrypted(&raw) && !raw.windows(18).any(|w| w == b"plain-title-marker"));
+        assert!(
+            crate::crypt::is_encrypted(&raw)
+                && !raw.windows(18).any(|w| w == b"plain-title-marker")
+        );
         let back: Note = load_json(&p);
         assert_eq!(back.text, "plain-title-marker");
         // the set-aside copies, counted and cleared after every step: one left over from
         // an earlier step made the later "kept aside" checks true without proving anything
         let damaged = |dir: &Path| {
-            fs::read_dir(dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".damaged-")).count()
+            fs::read_dir(dir)
+                .unwrap()
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().contains(".damaged-"))
+                .count()
         };
         let clear = |dir: &Path| {
             for e in fs::read_dir(dir).unwrap().flatten() {
@@ -570,7 +635,10 @@ mod tests {
         save_json(&dir.join("other.json"), &note).unwrap();
         fs::copy(dir.join("other.json"), &p).unwrap();
         let swapped: Note = load_json(&p);
-        assert!(swapped.text.is_empty(), "a file bound to another name must not open");
+        assert!(
+            swapped.text.is_empty(),
+            "a file bound to another name must not open"
+        );
         assert_eq!(damaged(&dir), 1, "the swapped file must be kept aside");
         clear(&dir);
         // a sealed file that does not open is kept aside, like bad JSON
@@ -604,7 +672,8 @@ mod tests {
         set(&script, 0o775);
         set(&dir.join("notes"), 0o775);
         // an outside file reached by a link must stay as it is
-        let outside = std::env::temp_dir().join(format!("nero-notes-outside-{}", uuid::Uuid::new_v4()));
+        let outside =
+            std::env::temp_dir().join(format!("nero-notes-outside-{}", uuid::Uuid::new_v4()));
         fs::write(&outside, b"x").unwrap();
         set(&outside, 0o644);
         std::os::unix::fs::symlink(&outside, dir.join("link")).unwrap();
@@ -622,7 +691,14 @@ mod tests {
     fn private_json_needs_no_growing() {
         let data = vec!["some text \"quoted\" é".to_owned(); 500];
         let buf = to_json_private(&data).unwrap();
-        assert_eq!(buf.as_slice(), serde_json::to_vec(&data).unwrap().as_slice());
-        assert_eq!(buf.capacity(), buf.len() + 64, "sized up front, never grown");
+        assert_eq!(
+            buf.as_slice(),
+            serde_json::to_vec(&data).unwrap().as_slice()
+        );
+        assert_eq!(
+            buf.capacity(),
+            buf.len() + 64,
+            "sized up front, never grown"
+        );
     }
 }
