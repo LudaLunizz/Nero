@@ -40,18 +40,16 @@ class NeroNotesEye extends PanelMenu.Button {
             }
         });
 
-        this.connect('button-press-event', (_a, event) => {
-            const b = event.get_button();
-            if (b === Clutter.BUTTON_PRIMARY) {
-                this._toggle();
-                return Clutter.EVENT_STOP;
-            }
-            if (b === Clutter.BUTTON_SECONDARY) {
-                this._menu.toggle();
-                return Clutter.EVENT_STOP;
-            }
-            return Clutter.EVENT_PROPAGATE;
-        });
+        // gestures, as GNOME 50 app icons do: the panel's own click gestures win over
+        // a plain button-press handler, so the right-click never reached the menu
+        for (const [button, act] of [
+            [Clutter.BUTTON_PRIMARY, () => this._toggle()],
+            [Clutter.BUTTON_SECONDARY, () => this._menu.toggle()],
+        ]) {
+            const click = new Clutter.ClickGesture({required_button: button, recognize_on_press: true});
+            click.connect('recognize', act);
+            this.add_action(click);
+        }
         this.connect('destroy', () => this._menu.destroy());
         this.refresh();
     }
