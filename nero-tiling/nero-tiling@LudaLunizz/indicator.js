@@ -1,4 +1,4 @@
-// The tray icon: per monitor, every layout as a small picture; a click makes
+// The tray icon: per monitor, its layouts as small pictures; a click makes
 // it that monitor's layout on the current workspace. Under them: Edit
 // Layouts..., New Layout... and a gear for the settings window. While the editor is open the menu is Menu
 // (back to the layout list), Info, Save and Cancel. The menu is rebuilt each
@@ -37,12 +37,12 @@ export const Indicator = GObject.registerClass(
         return;
       }
       const settings = ext._settings;
-      const layouts = ext._layouts();
       const ws = global.workspace_manager.get_active_workspace_index();
       const selected = settings.get_value("selected-layouts").deepUnpack();
       for (let mon = 0; mon < global.display.get_n_monitors(); mon++) {
         const g = global.display.get_monitor_geometry(mon);
         const connector = Main.layoutManager.monitors[mon]?.connector ?? "";
+        const layouts = ext._layouts(mon);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(`Monitor ${mon + 1}${connector ? ` (${connector})` : ""}`));
         const current = layoutFor(layouts, selected, ws, mon);
         const sa = assistantLayout(layouts, { x: 0, y: 0, width: g.width, height: g.height }, 36, 8, 0);

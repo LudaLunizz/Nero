@@ -188,6 +188,7 @@ export default class NeroTilingPrefs extends ExtensionPreferences {
         layouts.add(count);
         layouts.add(infoRow('Pick a layout for a screen', 'Tray icon, click a layout under that screen', 'For the current workspace.'));
         layouts.add(infoRow('Edit or delete layouts', 'Tray icon › Edit Layouts...', 'Open, move ‹ ›, delete, or + for a new one.'));
+        layouts.add(infoRow('Which layouts a screen offers', 'Tray icon › Edit Layouts..., the screen numbers under a layout', 'Lit = offered on that screen. All lit = every screen.'));
         layouts.add(infoRow('Make a new layout', 'Tray icon › New Layout...'));
         layouts.add(infoRow('In the layout editor', 'Click: side by side\nCtrl+click: top/bottom\nRight-click: remove\nDrag a line, L joins a line\nTab: next screen\nSave/Cancel: tray icon, Esc cancels'));
         const ids = [settings.connect('changed::layouts-json', showCount)];
