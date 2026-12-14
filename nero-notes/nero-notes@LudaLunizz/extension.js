@@ -181,21 +181,29 @@ export default class NeroNotesExtension extends Extension {
         }
     }
 
-    // Plain GNOME: left of the system menu. Dash to Panel (one panel per screen, the
-    // one in the `monitor` key, else the primary): its center box, as its panel only
-    // lays out its own elements; order them clock, center box, system menu in its
-    // settings to get clock | eye | mic.
+    // With the budsd extension (Nord Buds headphones button): just left of that button,
+    // wherever it is. Else plain GNOME: left of the system menu. Else Dash to Panel (one
+    // panel per screen, the one in the `monitor` key, else the primary): its center box,
+    // as its panel only lays out its own elements; order them clock, center box, system
+    // menu in its settings to get clock | eye | mic.
     _place() {
         const eye = this._eye?.container;
         if (!eye) return;
-        const panels = global.dashToPanel?.panels;
-        const connector = this._settings.get_string('monitor');
-        const idx = connector
-            ? global.backend.get_monitor_manager().get_monitor_for_connector(connector) : -1;
-        const panel = panels?.find(p => p.monitor?.index === idx) ?? panels?.find(p => p.isPrimary);
-        const sys = panel ? null : Main.panel.statusArea.quickSettings?.container;
-        const box = panel ? panel._centerBox : sys?.get_parent();
-        if (!box || (eye.get_parent() === box && (panel || eye.get_next_sibling() === sys))) return;
+        const buds = Main.extensionManager.lookup('budsd@ludalunizz')?.stateObj?._button?.container;
+        let box, before = null;
+        if (buds?.get_parent()) {
+            box = buds.get_parent();
+            before = buds;
+        } else {
+            const panels = global.dashToPanel?.panels;
+            const connector = this._settings.get_string('monitor');
+            const idx = connector
+                ? global.backend.get_monitor_manager().get_monitor_for_connector(connector) : -1;
+            const panel = panels?.find(p => p.monitor?.index === idx) ?? panels?.find(p => p.isPrimary);
+            before = panel ? null : Main.panel.statusArea.quickSettings?.container;
+            box = panel ? panel._centerBox : before?.get_parent();
+        }
+        if (!box || (eye.get_parent() === box && (!before || eye.get_next_sibling() === before))) return;
         if (box !== this._box) {
             this._forgetBox();
             this._box = box;
@@ -208,7 +216,7 @@ export default class NeroNotesExtension extends Extension {
             });
         }
         eye.get_parent()?.remove_child(eye);
-        if (sys) box.insert_child_below(eye, sys);
+        if (before) box.insert_child_below(eye, before);
         else box.add_child(eye);
     }
 
