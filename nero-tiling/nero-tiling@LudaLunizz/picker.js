@@ -59,7 +59,7 @@ export class Picker {
       for (const t of l.tiles)
         box.add_child(new St.Widget({ style_class: "nero-tiling-mini", x: Math.round(t.x * PIC_W), y: Math.round(t.y * PIC_H), width: Math.round((t.x + t.width) * PIC_W) - Math.round(t.x * PIC_W), height: Math.round((t.y + t.height) * PIC_H) - Math.round(t.y * PIC_H) }));
       pic.set_child(box);
-      pic.connect("clicked", () => this._edit(l, false));
+      pic.connect("clicked", () => this._edit(l, /* isNew = */ false));
       col.add_child(pic);
       const tools = new St.BoxLayout({ x_align: Clutter.ActorAlign.CENTER, style_class: "nero-tiling-picker-tools" });
       const tool = (icon, name, fn) => {

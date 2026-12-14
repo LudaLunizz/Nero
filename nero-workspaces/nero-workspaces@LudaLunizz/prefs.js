@@ -33,6 +33,7 @@ function sliderRow(title, subtitle, settings, key, {lower, upper, step, digits =
     return row;
 }
 
+// lint-allow(duplicate-fn-body): each extension ships alone so it keeps its own copy
 function switchRow(title, subtitle, settings, key) {
     const row = new Adw.SwitchRow({title, subtitle});
     settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);

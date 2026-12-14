@@ -107,6 +107,7 @@ export default class NeroArgosSplit extends Extension {
         this._moved.clear();
     }
 
+    // lint-allow(duplicate-fn-body): each extension ships alone so it keeps its own copy
     _forgetBox() {
         if (this._boxId) this._box.disconnect(this._boxId);
         this._box = null;

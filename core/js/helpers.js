@@ -105,8 +105,7 @@ export class Registry {
     _tryDisconnect(obj, id) {
         try {
             obj.disconnect(id);
-        } catch {
-            // the object is already gone
+        } catch { // lint-allow(empty-catch): the object is already gone
         }
     }
 

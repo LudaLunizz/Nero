@@ -4,7 +4,7 @@ import GLib from 'gi://GLib';
 import System from 'system';
 import {run, writeSettings} from '../nero-notes/nero-notes@LudaLunizz/run.js';
 
-const loop = new GLib.MainLoop(null, false);
+const loop = new GLib.MainLoop(null, /* is_running = */ false);
 const assert = (c, m) => { if (!c) { printerr(`FAIL: ${m}`); System.exit(1); } };
 (async () => {
     let r = await run(['sh', '-c', 'echo 3; echo oops >&2']);

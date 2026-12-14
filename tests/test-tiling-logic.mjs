@@ -112,10 +112,10 @@ print("test-logic tray: all passed");
 // layout editor model
 import { splitTile, removeTile, moveLine, piecesToMove } from "../nero-tiling/nero-tiling@LudaLunizz/logic.js";
 const one = [{ x: 0, y: 0, width: 1, height: 1, groups: [] }];
-const two = splitTile(one, 0, 0.4, true);
+const two = splitTile(one, 0, 0.4, /* vertical = */ true);
 eq("split vertical", two.map((t) => [t.x, t.width, t.groups]), [[0, 0.4, [1]], [0.4, 0.6, [1]]]);
-eq("split at the edge does nothing", splitTile(one, 0, 0.0001, true).length, 1);
-const three = splitTile(two, 1, 0.5, false);
+eq("split at the edge does nothing", splitTile(one, 0, 0.0001, /* vertical = */ true).length, 1);
+const three = splitTile(two, 1, 0.5, /* vertical = */ false);
 eq("split horizontal gets a new group", three.map((t) => [t.x, t.y, t.width, t.height, t.groups]), [[0, 0, 0.4, 1, [1]], [0.4, 0, 0.6, 0.5, [1, 2]], [0.4, 0.5, 0.6, 0.5, [1, 2]]]);
 eq("remove: the lower right tile goes to its upper neighbour", removeTile(three, 2).map((t) => [t.x, t.y, t.width, t.height]), [[0, 0, 0.4, 1], [0.4, 0, 0.6, 1]]);
 eq("remove: the left tile has no single neighbour lining up", removeTile(three, 0).length, 3);
@@ -128,8 +128,8 @@ eq("moveLine clamps", moveLine(two, ch, ch.segments, 0.999).map((t) => [t.x, t.w
 const grid = [{ x: 0, y: 0, width: 0.5, height: 0.5, groups: [1] }, { x: 0.5, y: 0, width: 0.5, height: 0.5, groups: [1] }, { x: 0, y: 0.5, width: 0.5, height: 0.5, groups: [2] }, { x: 0.5, y: 0.5, width: 0.5, height: 0.5, groups: [2] }];
 const vch = call("pickChain", grid, 0.5, 0.8, 1000, 1000, 20);
 eq("two pieces", vch.segments.length, 2);
-eq("not joined: only the lower piece moves", moveLine(grid, vch, piecesToMove(vch, false, 0.8), 0.6).map((t) => t.width), [0.5, 0.5, 0.6, 0.4]);
-eq("joined: both move", moveLine(grid, vch, piecesToMove(vch, true, 0.8), 0.6).map((t) => t.width), [0.6, 0.4, 0.6, 0.4]);
+eq("not joined: only the lower piece moves", moveLine(grid, vch, piecesToMove(vch, /* attached = */ false, 0.8), 0.6).map((t) => t.width), [0.5, 0.5, 0.6, 0.4]);
+eq("joined: both move", moveLine(grid, vch, piecesToMove(vch, /* attached = */ true, 0.8), 0.6).map((t) => t.width), [0.6, 0.4, 0.6, 0.4]);
 print("test-logic editor: all passed");
 
 // full layout + back to the layout (Super+R)
@@ -165,8 +165,8 @@ const tall = { ...rows, screens: ["HDMI-1"] };
 eq("onScreen: no list = every screen", onScreen([half, tall], "DP-1").map((l) => l.id), ["half"]);
 eq("onScreen: listed screen", onScreen([half, tall], "HDMI-1").map((l) => l.id), ["half", "rows"]);
 eq("onScreen: nothing left -> all", onScreen([tall], "DP-1").map((l) => l.id), ["rows"]);
-eq("withScreen off from all", withScreen([half], "half", "DP-1", false, S)[0].screens, ["HDMI-1"]);
-eq("withScreen back on all drops the list", withScreen([tall], "rows", "DP-1", true, S)[0].screens, undefined);
-eq("withScreen last screen stays", withScreen([tall], "rows", "HDMI-1", false, S)[0].screens, ["HDMI-1"]);
-eq("withScreen other layouts untouched", withScreen([half, tall], "rows", "DP-1", true, S)[0], half);
+eq("withScreen off from all", withScreen([half], "half", "DP-1", /* on = */ false, S)[0].screens, ["HDMI-1"]);
+eq("withScreen back on all drops the list", withScreen([tall], "rows", "DP-1", /* on = */ true, S)[0].screens, undefined);
+eq("withScreen last screen stays", withScreen([tall], "rows", "HDMI-1", /* on = */ false, S)[0].screens, ["HDMI-1"]);
+eq("withScreen other layouts untouched", withScreen([half, tall], "rows", "DP-1", /* on = */ true, S)[0], half);
 print("test-logic screens: all passed");
