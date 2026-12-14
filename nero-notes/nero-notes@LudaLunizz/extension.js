@@ -34,7 +34,6 @@ class NeroNotesEye extends PanelMenu.Button {
         this._menu.connect('open-state-changed', (_m, open) => {
             if (open) {
                 this.add_style_pseudo_class('active');
-                this._build();
             } else {
                 this.remove_style_pseudo_class('active');
             }
@@ -42,7 +41,12 @@ class NeroNotesEye extends PanelMenu.Button {
 
         const acts = {
             [Clutter.BUTTON_PRIMARY]: () => this._toggle(),
-            [Clutter.BUTTON_SECONDARY]: () => this._menu.toggle(),
+            [Clutter.BUTTON_SECONDARY]: () => {
+                // fill it first: PopupMenu.open() refuses an empty menu
+                if (!this._menu.isOpen)
+                    this._build();
+                this._menu.toggle();
+            },
         };
         if (Clutter.ClickGesture) {
             // gestures, as GNOME 50 app icons do: the panel's own click gestures win over
