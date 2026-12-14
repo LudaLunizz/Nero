@@ -20,7 +20,7 @@ const Eye = GObject.registerClass(
 class NeroNotesEye extends PanelMenu.Button {
     _init(ext) {
         // no built-in menu: its click gesture would open it on the left click too
-        super._init(0.5, 'Nero Notes', true);
+        super._init(0.5, 'Nero Notes', /* dontCreateMenu = */ true);
         this._ext = ext;
         this._icon = new St.Icon({icon_name: 'view-reveal-symbolic', style_class: 'system-status-icon'});
         this.add_child(this._icon);
@@ -208,6 +208,7 @@ export default class NeroNotesExtension extends Extension {
         else box.add_child(eye);
     }
 
+    // lint-allow(duplicate-fn-body): each extension ships alone so it keeps its own copy
     _forgetBox() {
         if (this._boxId) this._box.disconnect(this._boxId);
         this._box = null;

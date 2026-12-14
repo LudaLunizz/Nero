@@ -118,12 +118,11 @@ function autostartEntries() {
                 let exec = null;
                 try {
                     exec = GLib.shell_parse_argv(get('Exec') ?? '')[1]?.[0] ?? null;
-                } catch {
-                    // no or unparsable Exec line
+                } catch { // lint-allow(empty-catch): no or unparsable Exec line leaves exec null
                 }
                 out.push({name, hidden: get('Hidden') === 'true', enabled: get('X-GNOME-Autostart-enabled') !== 'false', exec});
-            } catch {
-                // unreadable entry: ignore
+            } catch (e) {
+                log(`autostart entry ${name} skipped: ${e.message}`);
             }
         }
     }
@@ -181,7 +180,7 @@ export default class NeroLayout extends Extension {
             } catch (e) {
                 log(`no copy of the last layout: ${e.message}`);
             }
-            this._whenWorkspacesReady(() => this._startRestore(file, false));
+            this._whenWorkspacesReady(() => this._startRestore(file, /* manual = */ false));
         }
     }
 
@@ -425,11 +424,11 @@ export default class NeroLayout extends Extension {
             for (const a of call('lyPlace', this._model, facts, run)) {
                 switch (a.do) {
                 case 'stick': w.stick(); break;
-                case 'workspace': w.change_workspace_by_index(a.index, false); break;
+                case 'workspace': w.change_workspace_by_index(a.index, /* append = */ false); break;
                 case 'unfullscreen': w.unmake_fullscreen(); break;
                 case 'unmaximize': unmaximize(w); break;
                 case 'toMonitor': w.move_to_monitor(a.monitor); break;
-                case 'moveResize': w.move_resize_frame(false, a.rect.x, a.rect.y, a.rect.width, a.rect.height); break;
+                case 'moveResize': w.move_resize_frame(/* user_op = */ false, a.rect.x, a.rect.y, a.rect.width, a.rect.height); break;
                 case 'maximize': maximize(w); break;
                 case 'fullscreen': w.make_fullscreen(); break;
                 case 'above': w.make_above(); break;

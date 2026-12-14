@@ -105,7 +105,7 @@ export default class NeroWorkspaces extends Extension {
         reg.connect(display, 'window-created', (_d, w) => this._later(() => {
             // closed before this later ran (a splash screen): its 'unmanaged' is past
             if (global.display.list_all_windows().includes(w))
-                this._track(w, true);
+                this._track(w, /* fresh = */ true);
         }));
         reg.connect(display, 'window-entered-monitor', (_d, _m, w) => this._onMonitor(w));
         reg.connect(wm, 'active-workspace-changed', () => this._onActiveChanged());
@@ -125,7 +125,7 @@ export default class NeroWorkspaces extends Extension {
                 this._hookPanels();
         });
         for (const actor of global.get_window_actors())
-            this._track(actor.meta_window, false);
+            this._track(actor.meta_window, /* fresh = */ false);
         this._apply(call('wsReconcile', this._model, this._facts()));
         if (wm.get_active_workspace_index() !== VISIBLE)
             this._onActiveChanged();
@@ -383,7 +383,7 @@ export default class NeroWorkspaces extends Extension {
     _move(w, real) {
         this._moving++;
         try {
-            w.change_workspace_by_index(real, false);
+            w.change_workspace_by_index(real, /* append = */ false);
         } finally {
             this._moving--;
         }
@@ -624,8 +624,7 @@ export default class NeroWorkspaces extends Extension {
         try {
             if (this._dtp && this._dtpCreatedId)
                 this._dtp.disconnect(this._dtpCreatedId);
-        } catch {
-            // Dash to Panel already dropped its handlers (it was switched off)
+        } catch { // lint-allow(empty-catch): Dash to Panel already dropped its handlers
         }
         this._dtp = null;
         this._dtpCreatedId = 0;

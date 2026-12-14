@@ -50,7 +50,7 @@ function monitorAt(p) {
 const grabName = (op) => Object.keys(Meta.GrabOp).find((k) => k !== "WINDOW_BASE" && Meta.GrabOp[k] === (op & ~1024));
 
 const moveTo = (w, r) => {
-  if (w.get_compositor_private()) w.move_resize_frame(true, r.x, r.y, r.width, r.height);
+  if (w.get_compositor_private()) w.move_resize_frame(/* user_op = */ true, r.x, r.y, r.width, r.height);
 };
 
 const DIRS = ["left", "right", "up", "down"];
@@ -383,7 +383,7 @@ export default class NeroTiling extends Extension {
       d.w._neroOrig = null;
       if (orig) {
         const r = restoreRect(plain(d.w.get_frame_rect()), orig, p);
-        d.w.move_resize_frame(true, r.x, r.y, r.width, r.height);
+        d.w.move_resize_frame(/* user_op = */ true, r.x, r.y, r.width, r.height);
         d.startFrame = r;
       }
     }

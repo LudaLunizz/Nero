@@ -193,7 +193,7 @@ export class Editor {
     const i = tileAt(this._tiles, n);
     if (i < 0) return Clutter.EVENT_STOP;
     if (button === 3) this._tiles = removeTile(this._tiles, i);
-    else if (button === 1) this._tiles = this._across(e) ? splitTile(this._tiles, i, n.y, false) : splitTile(this._tiles, i, n.x, true);
+    else if (button === 1) this._tiles = this._across(e) ? splitTile(this._tiles, i, n.y, /* vertical = */ false) : splitTile(this._tiles, i, n.x, /* vertical = */ true);
     this._draw();
     this._showPreview(n, e);
     return Clutter.EVENT_STOP;

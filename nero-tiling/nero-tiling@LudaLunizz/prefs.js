@@ -11,6 +11,7 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
+// lint-allow(duplicate-fn-body): each extension ships alone so it keeps its own copy
 function switchRow(title, subtitle, settings, key) {
     const row = new Adw.SwitchRow({title, subtitle});
     settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
@@ -179,10 +180,12 @@ export default class NeroTilingPrefs extends ExtensionPreferences {
         const layouts = group(screens, 'Layouts', 'Layouts are made and picked in the tray icon.');
         const count = infoRow('Saved layouts', '');
         const showCount = () => {
-            let n = 0;
+            let n;
             try {
                 n = JSON.parse(settings.get_string('layouts-json') || '[]').length;
-            } catch {}
+            } catch {
+                n = 0; // unreadable saved layouts count as none
+            }
             count._how.set_label(`${n}`);
         };
         layouts.add(count);

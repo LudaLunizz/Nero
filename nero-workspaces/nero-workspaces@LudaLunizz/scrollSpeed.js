@@ -23,8 +23,9 @@ export function writeScrollPlugin(percent) {
     }
     try {
         file.get_parent().make_directory_with_parents(null);
-    } catch {
-        // exists
+    } catch (e) {
+        if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS))
+            throw e;
     }
     if (file.query_exists(null)) {
         const [, old] = file.load_contents(null);

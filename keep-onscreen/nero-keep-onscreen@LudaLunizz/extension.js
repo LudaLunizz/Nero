@@ -26,7 +26,7 @@ function fit(window) {
         fullscreen: window.is_fullscreen(),
     });
     if (r)
-        window.move_resize_frame(false, r.x, r.y, r.width, r.height);
+        window.move_resize_frame(/* user_op = */ false, r.x, r.y, r.width, r.height);
 }
 
 export default class KeepOnScreen extends Extension {
@@ -100,8 +100,7 @@ export default class KeepOnScreen extends Extension {
             try {
                 for (const id of ids)
                     actor.disconnect(id);
-            } catch {
-                // actor already gone
+            } catch { // lint-allow(empty-catch): the actor is already gone
             }
         }
         this._frameIds = null;
