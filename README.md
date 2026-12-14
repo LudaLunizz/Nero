@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0220"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0221"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,7 +34,20 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.20
+## What's new in 0.2.21
+
+**A cleanup of the GNOME-side JavaScript** (#144, PR #145). No new features.
+
+- An unreadable autostart entry is skipped with a log line (nero-layout), an
+  unreadable saved-layouts list counts as none (Nero Tiling settings), and the
+  scroll-speed plugin folder is created without hiding errors other than
+  "already exists" (nero-workspaces).
+- Bare `true`/`false` arguments are named in the code, and the few places that
+  deliberately ignore an error say why.
+
+[Release notes 0.2.21](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.21)
+
+### In 0.2.20
 
 **Fixes for the notes and for dragging** (#136, PR #137; #138 #139, PR #140; #141, PR #142).
 
@@ -383,7 +396,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.20.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.21.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
