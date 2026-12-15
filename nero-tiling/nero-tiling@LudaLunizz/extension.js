@@ -415,7 +415,7 @@ export default class NeroTiling extends Extension {
         d.startFrame = r;
       }
     }
-    d.max = d.full = false;
+    d.max = false;
     const ws = d.w.get_workspace(), mon = monitorAt(p);
     if (!ws || mon < 0) {
       this._overlay.hide();
@@ -450,13 +450,12 @@ export default class NeroTiling extends Extension {
         }
       }
       // the very top, beside the assistant: the whole work area (maximize on drop);
-      // on the main screen the whole assistant band, and F11-style full screen (user, 12 Dec)
+      // on the main screen the whole assistant band; it maximizes, never F11 (user, 15 Dec)
       const main = mon === Main.layoutManager.primaryIndex && this._on("snap-assistant");
       if (this._on("top-edge-maximize") && p.y <= g.y + (main ? this._settings.get_uint("snap-assistant-distance") : 1)) {
         d.max = true;
-        d.full = main;
         d.mon = mon;
-        d.target = main ? g : wa;
+        d.target = wa;
         this._overlay.show([], d.target);
         return GLib.SOURCE_CONTINUE;
       }
@@ -580,12 +579,11 @@ export default class NeroTiling extends Extension {
     this._stopDrag();
     if (!d || d.w !== w || !d.target) return;
     // a maximized window dragged sideways onto another screen stays maximized in Mutter
-    if (!d.max && !d.full && isMax(w)) w.get_maximized ? w.unmaximize(Meta.MaximizeFlags.BOTH) : w.unmaximize();
+    if (!d.max && isMax(w)) w.get_maximized ? w.unmaximize(Meta.MaximizeFlags.BOTH) : w.unmaximize();
     if (!tileable(w)) return;
     // GNOME keeps the old size itself and gives it back on a drag out
     // GNOME fills the screen under the window's centre: put it under the pointer's first
     if (d.max && w.get_monitor() !== d.mon) w.move_to_monitor(d.mon);
-    if (d.full) return void w.make_fullscreen();
     if (d.max) return void (w.get_maximized ? w.maximize(Meta.MaximizeFlags.BOTH) : w.maximize());
     const r = d.target;
     w._neroOrig = { ...d.startFrame };
