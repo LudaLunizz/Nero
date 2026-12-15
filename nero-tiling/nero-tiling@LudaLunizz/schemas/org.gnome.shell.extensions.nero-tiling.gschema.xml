@@ -95,7 +95,7 @@
     </key>
     <key name="snap-assistant-distance" type="u">
       <range min="10" max="300"/>
-      <default>54</default>
+      <default>10</default>
       <summary>Pixels from the top of a screen where a drag opens the snap assistant</summary>
     </key>
     <key name="app-screens" type="a{ss}">
