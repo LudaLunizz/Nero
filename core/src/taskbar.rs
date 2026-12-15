@@ -63,8 +63,10 @@ pub fn parse_args(args: &[String]) -> Result<Task, String> {
 
 /// The Dash to Panel settings of the Windows-like taskbar: (key, value as
 /// `gsettings set` takes it).
-pub const DTP_SETTINGS: [(&str, &str); 8] = [
+pub const DTP_SETTINGS: [(&str, &str); 9] = [
     ("panel-position", "BOTTOM"),
+    // the taskbar always shows: no auto-hide
+    ("intellihide", "false"),
     // no per-monitor override: every monitor uses panel-position
     ("panel-positions", "{}"),
     // running-app dots under the icons
@@ -369,6 +371,7 @@ mod tests {
             keys,
             [
                 "panel-position",
+                "intellihide",
                 "panel-positions",
                 "dot-position",
                 "show-favorites-all-monitors",
@@ -379,7 +382,8 @@ mod tests {
             ]
         );
         assert_eq!(DTP_SETTINGS[0].1, "BOTTOM");
-        assert_eq!(DTP_SETTINGS[1].1, "{}");
+        assert_eq!(DTP_SETTINGS[1].1, "false");
+        assert_eq!(DTP_SETTINGS[2].1, "{}");
     }
 
     #[test]
