@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0223"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0224"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,7 +34,17 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.23
+## What's new in 0.2.24
+
+**Dropping a window in the top band on your main screen maximizes it, no more F11** (#155, PR #156).
+
+- The band keeps its size, but a drop now maximizes the window on the screen
+  under the pointer (taskbar and title bar stay), the same as on your other
+  screens. It no longer goes F11 fullscreen.
+
+[Release notes 0.2.24](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.24)
+
+### In 0.2.23
 
 **A maximized window drags into layouts, and the layout pictures are one size** (#151 #152, PR #153).
 
@@ -428,7 +438,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.23.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.24.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
