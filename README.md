@@ -278,9 +278,12 @@ thought it already did:
   suggestion. That tile. Add Alt to cover several tiles.
 - **No kidnapping.** Your other windows stay where they are. A new window goes
   into the first free tile (auto-tiling, can be switched off).
-- **Snap assistant and edges** — drag to the top for any tile of any layout, to
-  a screen edge for the tile there, to the very top to fill the screen
-  (on the main screen: anywhere in the top band, as F11 full screen).
+- **Snap assistant and edges** — drag to the middle of the top band (10 px) for
+  any tile of any layout, to a screen edge for the tile there, to the very top
+  to fill the screen (on the main screen: the sides of the top band, as F11 full
+  screen). Dragging down from the screen above stops once at the top of the
+  screen below, so the full screen is easy to hit; pull back up and push again
+  to go through.
 - **Fluid drag preview** — a rounded shape that morphs to the largest open space
   around your pointer. Other windows are obstacles, not victims, and they set
   the columns: under a full-width window you get full width. Portrait screens

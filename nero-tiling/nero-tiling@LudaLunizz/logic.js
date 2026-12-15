@@ -94,6 +94,24 @@ export function assistantLayout(layouts, wa, size = 80, gap = 12, pad = 10) {
   return { panel, minis };
 }
 
+// Where a window drag that starts on screen `from` is held once: the top row of
+// each screen right below it, along the edge they share, minus the gap gapOf(i)
+// returns for screen i (the snap assistant's middle, or null). [{mon, y, x1, x2}]
+export function holdEdges(monitors, from, gapOf) {
+  const u = monitors[from];
+  if (!u) return [];
+  const out = [];
+  monitors.forEach((b, i) => {
+    if (i === from || b.y !== u.y + u.height) return;
+    const x1 = Math.max(u.x, b.x), x2 = Math.min(u.x + u.width, b.x + b.width);
+    if (x2 <= x1) return;
+    const gap = gapOf(i);
+    const parts = gap ? [[x1, Math.min(x2, gap.x)], [Math.max(x1, gap.x + gap.width), x2]] : [[x1, x2]];
+    for (const [a, z] of parts) if (z > a) out.push({ mon: i, y: b.y, x1: a, x2: z });
+  });
+  return out;
+}
+
 // The small tile under point p, or null.
 export const miniAt = (minis, p) => minis.find((m) => inside(m.rect, p)) ?? null;
 

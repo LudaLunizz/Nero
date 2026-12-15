@@ -14,7 +14,7 @@ import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import * as SwitcherPopup from "resource:///org/gnome/shell/ui/switcherPopup.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
-import { layoutFor, tileRects, placeNew, tileAt, dropTarget, restoreRect, edgeTarget, assistantLayout, miniAt, grabSides, linkedStep, tileOf, nextTile, enteringTile, withFull, retileAssign, onScreen } from "./logic.js";
+import { layoutFor, tileRects, placeNew, tileAt, dropTarget, restoreRect, edgeTarget, assistantLayout, miniAt, holdEdges, grabSides, linkedStep, tileOf, nextTile, enteringTile, withFull, retileAssign, onScreen } from "./logic.js";
 import { hookAppMenu, monitorForConnector, connectorOf } from "./appmenu.js";
 import { Overlay } from "./overlay.js";
 import { Indicator } from "./indicator.js";
@@ -369,7 +369,27 @@ export default class NeroTiling extends Extension {
     this._stopDrag();
     const [x, y] = global.get_pointer();
     this._drag = { w, start: { x, y }, startFrame: plain(w.get_frame_rect()), spanFrom: -1, target: null, moved: false };
+    this._holdBelow(this._drag);
     this._dragTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => this._dragTick());
+  }
+
+  // A drag going down onto a screen below stops once on its top row (beside the
+  // snap assistant's middle), so the top band's full screen can be hit; pull back
+  // up and push again to go through (user, 15 Dec)
+  _holdBelow(d) {
+    const ws = d.w.get_workspace();
+    const mons = [...Array(global.display.get_n_monitors()).keys()].map((i) => plain(global.display.get_monitor_geometry(i)));
+    const gapOf = (i) => (ws && this._on("snap-assistant") ? assistantLayout(this._layouts(i), plain(ws.get_work_area_for_monitor(i))).panel : null);
+    d.holds = [];
+    for (const e of holdEdges(mons, monitorAt(d.start), gapOf)) {
+      try {
+        // the pointer may go up through it, not down: it rests on the row above, the screen's top row
+        const barrier = new Meta.Barrier({ backend: global.backend, x1: e.x1, y1: e.y + 1, x2: e.x2, y2: e.y + 1, directions: Meta.BarrierDirection.NEGATIVE_Y });
+        d.holds.push({ ...e, barrier, held: false });
+      } catch (err) {
+        console.error(`nero-tiling: no pointer barrier: ${err}`);
+      }
+    }
   }
 
   _dragTick() {
@@ -377,6 +397,14 @@ export default class NeroTiling extends Extension {
     if (!d) return GLib.SOURCE_REMOVE;
     const [x, y, mods] = global.get_pointer();
     const p = { x, y };
+    for (const h of d.holds) {
+      if (!h.barrier) continue;
+      if (p.y >= h.y && p.x >= h.x1 && p.x <= h.x2) h.held = true;
+      else if (h.held && p.y < h.y - 10) {
+        h.barrier.destroy();
+        h.barrier = null;
+      }
+    }
     if (!d.moved && Math.hypot(x - d.start.x, y - d.start.y) > 4) {
       d.moved = true;
       const orig = this._on("restore-original-size") ? d.w._neroOrig : null;
@@ -400,11 +428,19 @@ export default class NeroTiling extends Extension {
       const g = plain(global.display.get_monitor_geometry(mon)), wa = plain(ws.get_work_area_for_monitor(mon));
       // near the top: the snap assistant; dropping on one of its small tiles
       // puts the window in that tile of that layout
-      if (d.assist?.mon !== mon) d.assist = null;
-      const keep = d.assist && p.y <= d.assist.sa.panel.y + d.assist.sa.panel.height + 30;
-      if (this._on("snap-assistant") && (p.y <= g.y + this._settings.get_uint("snap-assistant-distance") || keep)) {
-        const layouts = this._layouts(mon);
-        d.assist ??= { mon, sa: assistantLayout(layouts, wa), layouts };
+      // it stays open while the pointer is just below it on the same screen, else it closes
+      // (also when the drag crosses to another screen)
+      const keep = d.assist?.mon === mon && p.y <= d.assist.sa.panel.y + d.assist.sa.panel.height + 30;
+      if (d.assist && !keep) {
+        d.assist = null;
+        this._overlay.hideAssistant();
+      }
+      // it opens from the middle of the top band only (above its pictures); the band's sides go full screen
+      if (!d.assist && this._on("snap-assistant") && p.y <= g.y + this._settings.get_uint("snap-assistant-distance")) {
+        const layouts = this._layouts(mon), sa = assistantLayout(layouts, wa);
+        if (p.x >= sa.panel.x && p.x < sa.panel.x + sa.panel.width) d.assist = { mon, sa, layouts };
+      }
+      if (d.assist) {
         const m = miniAt(d.assist.sa.minis, p);
         this._overlay.showAssistant(d.assist.sa, m);
         if (m) {
@@ -412,9 +448,6 @@ export default class NeroTiling extends Extension {
           this._overlay.show([], d.target);
           return GLib.SOURCE_CONTINUE;
         }
-      } else if (d.assist) {
-        d.assist = null;
-        this._overlay.hideAssistant();
       }
       // the very top, beside the assistant: the whole work area (maximize on drop);
       // on the main screen the whole assistant band, and F11-style full screen (user, 12 Dec)
@@ -557,6 +590,7 @@ export default class NeroTiling extends Extension {
   }
 
   _stopDrag() {
+    for (const h of this._drag?.holds ?? []) h.barrier?.destroy();
     if (this._dragTimer) GLib.Source.remove(this._dragTimer);
     this._dragTimer = 0;
     this._drag = null;

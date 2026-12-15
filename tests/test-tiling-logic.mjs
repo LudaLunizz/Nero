@@ -69,6 +69,16 @@ const SL = assistantLayout([half], R(0, 0, 2560, 1440), 36, 8, 0);
 eq("assistant portrait = landscape turned", [SP.panel.width, SP.panel.height], [SL.panel.height, SL.panel.width]);
 print("test-logic assistant: all passed");
 
+// held once on the top row of a screen below (your layout: HDMI-1 above DP-1)
+import { holdEdges } from "../nero-tiling/nero-tiling@LudaLunizz/logic.js";
+const MONS = [R(1536, 2560, 1024, 600), R(0, 1120, 2560, 1440), R(640, 40, 1920, 1080), R(2560, 0, 2560, 1440)];
+eq("hold: HDMI-1 down onto DP-1, middle left open", holdEdges(MONS, 2, () => R(1100, 1128, 300, 100)), [{ mon: 1, y: 1120, x1: 640, x2: 1100 }, { mon: 1, y: 1120, x1: 1400, x2: 2560 }]);
+eq("hold: no assistant, the whole shared edge", holdEdges(MONS, 2, () => null), [{ mon: 1, y: 1120, x1: 640, x2: 2560 }]);
+eq("hold: DP-1 down onto the 7-inch", holdEdges(MONS, 1, () => null), [{ mon: 0, y: 2560, x1: 1536, x2: 2560 }]);
+eq("hold: nothing below DP-3", holdEdges(MONS, 3, () => null), []);
+eq("hold: drag from outside every screen", holdEdges(MONS, -1, () => null), []);
+print("test-logic hold: all passed");
+
 // Ctrl-linked resize
 import { grabSides, linkedStep } from "../nero-tiling/nero-tiling@LudaLunizz/logic.js";
 import { call } from "../nero-tiling/nero-tiling@LudaLunizz/nero.js";
