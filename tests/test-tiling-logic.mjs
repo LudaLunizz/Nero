@@ -55,18 +55,17 @@ print("test-logic edges: all passed");
 // snap assistant
 import { assistantLayout, miniAt } from "../nero-tiling/nero-tiling@LudaLunizz/logic.js";
 const SA = assistantLayout([half, q], R(0, 32, 1600, 1000));
-eq("assistant panel centred under the top bar", SA.panel, R(656, 40, 288, 100));
+eq("assistant panel centred under the top bar", SA.panel, R(642, 40, 316, 100));
 eq("assistant has one mini per tile", SA.minis.length, 6);
-eq("assistant first mini", SA.minis[0].rect, R(666, 50, 64, 80));
-eq("assistant second layout starts after the gap", SA.minis[2].rect, R(806, 50, 64, 40));
-eq("miniAt hit", miniAt(SA.minis, { x: 900, y: 110 }), { layout: 1, tile: 3, rect: R(870, 90, 64, 40) });
+eq("assistant first mini", SA.minis[0].rect, R(652, 50, 71, 80));
+eq("assistant second layout starts after the gap", SA.minis[2].rect, R(806, 50, 71, 40));
+eq("miniAt hit", miniAt(SA.minis, { x: 900, y: 110 }), { layout: 1, tile: 3, rect: R(877, 90, 71, 40) });
 eq("miniAt gap", miniAt(SA.minis, { x: 800, y: 60 }), null);
-// portrait screen (DP-3 turned): the landscape picture turned upright, not a thin strip
+// every screen (portrait DP-3, flat DP-1, the 7" HDMI-2) gets the same size picture
 const SP = assistantLayout([half], R(0, 0, 1440, 2560), 36, 8, 0);
-eq("assistant portrait panel", SP.panel, R(702, 8, 36, 64));
-// DP-3 (32", turned) gets the same size picture as DP-1 (32", flat), only upright
-const SL = assistantLayout([half], R(0, 0, 2560, 1440), 36, 8, 0);
-eq("assistant portrait = landscape turned", [SP.panel.width, SP.panel.height], [SL.panel.height, SL.panel.width]);
+eq("assistant portrait panel", SP.panel, R(688, 8, 64, 36));
+const sizes = [R(0, 0, 2560, 1440), R(0, 0, 1024, 600), R(0, 0, 1440, 2560)].map((wa) => assistantLayout([half], wa).panel).map((p) => [p.width, p.height]);
+eq("assistant same size on every screen", sizes, [sizes[0], sizes[0], sizes[0]]);
 print("test-logic assistant: all passed");
 
 // held once on the top row of a screen below (your layout: HDMI-1 above DP-1)

@@ -298,7 +298,9 @@ thought it already did:
   to fill the screen (on the main screen: the sides of the top band, as F11 full
   screen). Dragging down from the screen above stops once at the top of the
   screen below, so the full screen is easy to hit; pull back up and push again
-  to go through.
+  to go through. A maximized window dragged by its title bar gets all of this
+  too, also on another screen. The layout pictures are the same size on every
+  screen, upright or turned.
 - **Fluid drag preview** — a rounded shape that morphs to the largest open space
   around your pointer. Other windows are obstacles, not victims, and they set
   the columns: under a full-width window you get full width. Portrait screens
