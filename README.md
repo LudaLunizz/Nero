@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0222"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0223"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,7 +34,20 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.22
+## What's new in 0.2.23
+
+**A maximized window drags into layouts, and the layout pictures are one size** (#151 #152, PR #153).
+
+- Dragging a maximized window by its title bar (Discord, any app) now gets the
+  snap assistant, the edges and Ctrl-drag, also on another screen, and drops
+  into the tile you pick. Before, Nero ignored the drag.
+- The layout pictures in the snap assistant, the window menu and the tray are
+  one 16:9 size on every screen (142x80 and 64x36), no longer tall on a turned
+  (portrait) screen or wider on a 7" one.
+
+[Release notes 0.2.23](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.23)
+
+### In 0.2.22
 
 **The taskbar stays visible, and a drag stops once at the screen below** (#147 #148, PR #149).
 
@@ -416,7 +429,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.22.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.23.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
