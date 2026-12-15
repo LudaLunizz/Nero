@@ -2,7 +2,7 @@
 // the next login.
 //
 // Saved per window: app (desktop file id), title, monitor (connector name), position
-// and size as a share of that monitor's work area, workspace, maximized, full screen,
+// and size as a share of that monitor's work area, workspace, maximized (not full screen: that would hide the taskbar),
 // minimized, always on top; the list is in stacking order. After a login, each new
 // window of a saved app takes the saved window of that app with the closest title and
 // is put on its spot and back in its saved stacking order; apps that
@@ -430,7 +430,6 @@ export default class NeroLayout extends Extension {
                 case 'toMonitor': w.move_to_monitor(a.monitor); break;
                 case 'moveResize': w.move_resize_frame(/* user_op = */ false, a.rect.x, a.rect.y, a.rect.width, a.rect.height); break;
                 case 'maximize': maximize(w); break;
-                case 'fullscreen': w.make_fullscreen(); break;
                 case 'above': w.make_above(); break;
                 case 'minimize': w.minimize(); break;
                 default: log(`unknown action ${a.do}`);

@@ -221,7 +221,7 @@ fn taskbar_setup_and_undo() {
     );
     let c = calls(&home);
 
-    // 8 Dash to Panel settings, each with the schema folder of the extension
+    // 9 Dash to Panel settings, each with the schema folder of the extension
     let sets: Vec<&String> = c
         .iter()
         .filter(|l| {
@@ -229,7 +229,7 @@ fn taskbar_setup_and_undo() {
                 && l.contains(" set org.gnome.shell.extensions.dash-to-panel ")
         })
         .collect();
-    assert_eq!(sets.len(), 8, "{c:#?}");
+    assert_eq!(sets.len(), 9, "{c:#?}");
     assert!(
         sets[0].contains("--schemadir") && sets[0].ends_with("panel-position BOTTOM"),
         "{}",

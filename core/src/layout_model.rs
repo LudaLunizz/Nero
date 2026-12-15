@@ -565,7 +565,6 @@ pub enum Action {
     ToMonitor { monitor: i64 },
     MoveResize { rect: Rect },
     Maximize,
-    Fullscreen,
     Above,
     Minimize,
 }
@@ -610,6 +609,7 @@ pub fn place(model: &Model, facts: &PlaceFacts, run: Option<u64>) -> Vec<Action>
             .iter()
             .position(|m| m.connector.as_deref() == Some(c))
     });
+    // fullscreen is never put back: a window restored fullscreen hides the taskbar on its monitor
     let mut fullscreen = w.fullscreen;
     let mut any_max = w.any_maximized;
     let mut maximized = w.maximized;
@@ -639,9 +639,6 @@ pub fn place(model: &Model, facts: &PlaceFacts, run: Option<u64>) -> Vec<Action>
     }
     if e.maximized && !maximized {
         out.push(Action::Maximize);
-    }
-    if e.fullscreen && !fullscreen {
-        out.push(Action::Fullscreen);
     }
     if e.above && !w.above {
         out.push(Action::Above);
