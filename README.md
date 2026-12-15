@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0221"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0222"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,7 +34,22 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.21
+## What's new in 0.2.22
+
+**The taskbar stays visible, and a drag stops once at the screen below** (#147 #148, PR #149).
+
+- A window saved full screen comes back maximized at login, so it no longer
+  hides the taskbar on its screen. `nero taskbar setup` also turns Dash to
+  Panel's auto-hide off.
+- Dragging a window down from the screen above stops once at the top of the
+  screen below, so you can drop it there full screen. Pull back up and push
+  again to go through.
+- The snap assistant opens from a 10 px band in the middle of the top edge
+  (was 54 px) and closes when the drag leaves for another screen.
+
+[Release notes 0.2.22](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.22)
+
+### In 0.2.21
 
 **A cleanup of the GNOME-side JavaScript** (#144, PR #145). No new features.
 
@@ -399,7 +414,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.21.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.22.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
