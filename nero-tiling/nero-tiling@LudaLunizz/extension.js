@@ -360,8 +360,8 @@ export default class NeroTiling extends Extension {
   // from the tile where Alt went down to the tile under the pointer. A
   // window that was tiled gets its old size back once it moves.
   _onGrabBegin(w, op) {
-    // a fullscreen window reports allows_resize() false, and the drag pulls it out of fullscreen: take it too
-    if (!w || !(tileable(w) || w.is_fullscreen())) return;
+    // a fullscreen or maximized window reports allows_resize() false, and the drag pulls it out: take it too
+    if (!w || !(tileable(w) || w.is_fullscreen() || isMax(w))) return;
     const name = grabName(op);
     const sides = grabSides(name);
     if (sides) return void (this._on("linked-resize") && this._startResize(w, ...sides));
@@ -578,7 +578,10 @@ export default class NeroTiling extends Extension {
     if (this._resize?.w === w) return this._endResize();
     const d = this._drag;
     this._stopDrag();
-    if (!d || d.w !== w || !d.target || !tileable(w)) return;
+    if (!d || d.w !== w || !d.target) return;
+    // a maximized window dragged sideways onto another screen stays maximized in Mutter
+    if (!d.max && !d.full && isMax(w)) w.get_maximized ? w.unmaximize(Meta.MaximizeFlags.BOTH) : w.unmaximize();
+    if (!tileable(w)) return;
     // GNOME keeps the old size itself and gives it back on a drag out
     // GNOME fills the screen under the window's centre: put it under the pointer's first
     if (d.max && w.get_monitor() !== d.mon) w.move_to_monitor(d.mon);
