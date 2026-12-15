@@ -144,7 +144,7 @@ export default class NeroTilingPrefs extends ExtensionPreferences {
         drag.add(switchRow('Ctrl-drag tiling', 'Hold Ctrl while dragging: the layout shows, the window drops into the free space or tile under the pointer.', settings, 'ctrl-drag-tiling'));
         drag.add(switchRow('Span tiles', 'While Ctrl-dragging, press Alt too: the window covers every tile from where Alt went down to the pointer.', settings, 'span-tiles'));
         drag.add(switchRow('Screen edges', 'A plain drag to a screen edge snaps into the layout tile at that spot of the edge.', settings, 'screen-edges'));
-        drag.add(switchRow('Top edge fills the screen', 'Drag to the very top of a screen, beside the layout bar: the window fills the whole screen. On the main screen (with the snap assistant on) the whole layout-bar band works, and the window goes full screen like F11.', settings, 'top-edge-maximize'));
+        drag.add(switchRow('Top edge fills the screen', 'Drag to the very top of a screen, beside the layout bar: the window fills the whole screen. On the main screen (with the snap assistant on) the whole layout-bar band works.', settings, 'top-edge-maximize'));
         drag.add(switchRow('Snap assistant', 'Drag to the top of a screen: every layout shows as small tiles, drop on one.', settings, 'snap-assistant'));
         drag.add(spinRow('Snap assistant distance', 'Pixels from the top of the screen where it opens.', settings, 'snap-assistant-distance', 10, 300, 1));
         drag.add(switchRow('Restore original size', 'A tiled window gets its old size back when you drag it out of the tile.', settings, 'restore-original-size'));
@@ -212,7 +212,7 @@ export default class NeroTilingPrefs extends ExtensionPreferences {
         mouse.add(infoRow('Cover several tiles', 'Ctrl + drag, then Alt too'));
         mouse.add(infoRow('Snap into the tile at a screen edge', 'Drag to the edge'));
         mouse.add(infoRow('Snap assistant: any layout, any tile', 'Drag to the top'));
-        mouse.add(infoRow('Fill the screen (main screen: full screen, like F11)', 'Drag to the very top'));
+        mouse.add(infoRow('Fill the screen (main screen: the whole top band)', 'Drag to the very top'));
         mouse.add(infoRow('Fill the empty space around a window', 'Super + right-click'));
         mouse.add(infoRow('Resize the windows next to it too', 'Ctrl + resize'));
         mouse.add(infoRow('Put a window in a tile of any layout', 'Right-click the title bar'));
