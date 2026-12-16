@@ -412,7 +412,7 @@ see-through (the same setting as the opacity slider; the notes follow it at once
 
 An **eye** in the top bar, next to the clock: click it to show every note or hide
 them all; it is shut while no note is on screen and dimmed while the service is
-stopped. Right-click it for *Show*, *Hide*, *New note*, *Start / Stop / Restart the
+stopped; hover it and it says *Notes by Nero*. Right-click it for *Show*, *Hide*, *New note*, *Start / Stop / Restart the
 notes service* and *Settings*. The notes run as the `nero-notes.service` user
 service, so they come back after every login.
 
