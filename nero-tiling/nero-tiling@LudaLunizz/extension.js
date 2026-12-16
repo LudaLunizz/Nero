@@ -433,10 +433,9 @@ export default class NeroTiling extends Extension {
       d.target = null;
       return GLib.SOURCE_CONTINUE;
     }
-    const tiles = this._tiles(ws, mon);
+    const info = this._monInfo(d, ws, mon), { g, wa, tiles, sa, dist } = info;
     if (!(mods & Clutter.ModifierType.CONTROL_MASK) || !this._on("ctrl-drag-tiling")) {
       d.spanFrom = -1;
-      const g = plain(global.display.get_monitor_geometry(mon)), wa = plain(ws.get_work_area_for_monitor(mon));
       // near the top: the snap assistant; dropping on one of its small tiles
       // puts the window in that tile of that layout
       // it stays open while the pointer is just below it on the same screen, else it closes
@@ -447,15 +446,14 @@ export default class NeroTiling extends Extension {
         this._overlay.hideAssistant();
       }
       // it opens from the middle of the top band only (above its pictures); the band's sides go full screen
-      if (!d.assist && this._on("snap-assistant") && p.y <= g.y + this._settings.get_uint("snap-assistant-distance")) {
-        const layouts = this._layouts(mon), sa = assistantLayout(layouts, wa);
-        if (p.x >= sa.panel.x && p.x < sa.panel.x + sa.panel.width) d.assist = { mon, sa, layouts };
+      if (!d.assist && this._on("snap-assistant") && p.y <= g.y + dist) {
+        if (p.x >= sa.panel.x && p.x < sa.panel.x + sa.panel.width) d.assist = { mon, sa, tiles: info.layoutTiles };
       }
       if (d.assist) {
         const m = miniAt(d.assist.sa.minis, p);
         this._overlay.showAssistant(d.assist.sa, m);
         if (m) {
-          d.target = tileRects(d.assist.layouts[m.layout], wa, ...this._gaps())[m.tile];
+          d.target = d.assist.tiles[m.layout][m.tile];
           this._overlay.show([], d.target);
           return GLib.SOURCE_CONTINUE;
         }
@@ -463,7 +461,7 @@ export default class NeroTiling extends Extension {
       // the very top, beside the assistant: the whole work area (maximize on drop);
       // on the main screen the whole assistant band; it maximizes, never F11 (user, 15 Dec)
       const main = mon === Main.layoutManager.primaryIndex && this._on("snap-assistant");
-      if (this._on("top-edge-maximize") && p.y <= g.y + (main ? this._settings.get_uint("snap-assistant-distance") : 1)) {
+      if (this._on("top-edge-maximize") && p.y <= g.y + (main ? dist : 1)) {
         d.max = true;
         d.mon = mon;
         d.target = wa;
@@ -481,13 +479,29 @@ export default class NeroTiling extends Extension {
     if (!(mods & Clutter.ModifierType.MOD1_MASK) || !this._on("span-tiles")) d.spanFrom = -1;
     else if (d.spanFrom < 0) d.spanFrom = tileAt(tiles, p);
     try {
-      d.target = dropTarget(tiles, othersOn(ws, mon, d.w), plain(ws.get_work_area_for_monitor(mon)), p, d.spanFrom);
+      d.target = dropTarget(tiles, othersOn(ws, mon, d.w), wa, p, d.spanFrom);
     } catch (e) {
       console.error(`nero-tiling: drop target: ${e}`);
       d.target = tiles[tileAt(tiles, p)] ?? null;
     }
     this._overlay.show(tiles, d.target);
     return GLib.SOURCE_CONTINUE;
+  }
+
+  // A screen's layouts, tiles and snap assistant, worked out once per drag:
+  // redoing them (settings + JSON) on every 16 ms tick made the top edge lag
+  _monInfo(d, ws, mon) {
+    const key = `${ws.index()}:${mon}`;
+    d.mons ??= new Map();
+    if (!d.mons.has(key)) {
+      const wa = plain(ws.get_work_area_for_monitor(mon)), layouts = this._layouts(mon), gaps = this._gaps();
+      d.mons.set(key, {
+        g: plain(global.display.get_monitor_geometry(mon)), wa, layouts, tiles: this._tiles(ws, mon),
+        sa: assistantLayout(layouts, wa), layoutTiles: layouts.map((l) => tileRects(l, wa, ...gaps)),
+        dist: this._settings.get_uint("snap-assistant-distance"),
+      });
+    }
+    return d.mons.get(key);
   }
 
   // Ctrl-resize: the windows touching the dragged edge (and those in line
