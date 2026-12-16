@@ -4,7 +4,11 @@
 //                nero-notes service, settings
 // The eye is open while notes are on screen, shut while none are, and dimmed
 // while the service is not running.
+// Alt + wheel on a note changes every note's opacity; the note asks here whether Alt
+// is held (a note without the keyboard is not told), and its change comes back into
+// the opacity setting.
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
@@ -12,7 +16,12 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
-import {SERVICE, notes, state, systemctl, writeSettings} from './run.js';
+import {SERVICE, notes, readOpacity, settingsPath, state, systemctl, writeSettings} from './run.js';
+
+const BUS_PATH = '/io/github/LudaLunizz/NeroNotes';
+const BUS_IFACE = `<node><interface name="io.github.LudaLunizz.NeroNotes">
+  <method name="AltOnNote"><arg type="b" direction="out"/></method>
+</interface></node>`;
 
 const POLL_SECONDS = 5;
 
@@ -22,6 +31,7 @@ class NeroNotesEye extends PanelMenu.Button {
         // no built-in menu: its click gesture would open it on the left click too
         super._init(0.5, 'Nero Notes', /* dontCreateMenu = */ true);
         this._ext = ext;
+        this.add_style_class_name('nero-notes-eye');
         this._icon = new St.Icon({icon_name: 'view-reveal-symbolic', style_class: 'system-status-icon'});
         this.add_child(this._icon);
 
@@ -31,7 +41,6 @@ class NeroNotesEye extends PanelMenu.Button {
         this._menu.actor.hide();
         this._manager = new PopupMenu.PopupMenuManager(this);
         this._manager.addMenu(this._menu);
-        this.add_style_class_name('nero-notes-eye');
         this._menu.connect('open-state-changed', (_m, open) => {
             if (open) {
                 this.add_style_pseudo_class('active');
@@ -96,10 +105,13 @@ class NeroNotesEye extends PanelMenu.Button {
     }
 
     _toggle() {
-        if ((this._state?.open ?? 0) > 0)
-            this._do(notes('hide'), 'Hiding the notes');
-        else
-            this._do(notes('show'), 'Showing the notes');
+        this._showHide((this._state?.open ?? 0) > 0);
+    }
+
+    // the icon changes at once; the refreshes after put it right if it did not work
+    _showHide(hide) {
+        this._apply({...this._state ?? {running: true}, open: hide ? 0 : 1});
+        this._do(notes(hide ? 'hide' : 'show'), hide ? 'Hiding the notes' : 'Showing the notes');
     }
 
     _build() {
@@ -112,8 +124,8 @@ class NeroNotesEye extends PanelMenu.Button {
             m.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(
                 `${s.open} note${s.open === 1 ? '' : 's'} open · service ${s.running ? 'running' : 'stopped'}`));
         }
-        m.addAction('Show notes', () => this._do(notes('show'), 'Showing the notes'));
-        m.addAction('Hide notes', () => this._do(notes('hide'), 'Hiding the notes'));
+        m.addAction('Show notes', () => this._showHide(false));
+        m.addAction('Hide notes', () => this._showHide(true));
         // under the pointer: the notes cannot ask XWayland where it is over the panel
         m.addAction('New note', () => {
             const [x, y] = global.get_pointer();
@@ -136,12 +148,20 @@ export default class NeroNotesExtension extends Extension {
         this._settings = this.getSettings();
         this._settings.connectObject(
             'changed::show-eye', () => this._showEye(),
-            'changed::opacity', () => this._writeSettings(),
+            'changed::opacity', () => {
+                if (!this._fromFile)
+                    this._writeSettings();
+            },
             'changed::monitor', () => this._place(),
             this);
         this._box = null;
         this._boxId = 0;
         this._writeSettings();
+        // Alt + wheel on a note writes the file: keep the setting (and its slider) in step
+        this._fileMon = Gio.File.new_for_path(settingsPath()).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, null);
+        this._fileMon.connect('changed', () => this._opacityFromFile());
+        this._dbus = Gio.DBusExportedObject.wrapJSObject(BUS_IFACE, this);
+        this._dbus.export(Gio.DBus.session, BUS_PATH);
         this._showEye();
         // the timer also places the eye: Dash to Panel may load later or rebuild its panels
         this._poll = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, POLL_SECONDS, () => {
@@ -152,6 +172,10 @@ export default class NeroNotesExtension extends Extension {
     }
 
     disable() {
+        this._dbus.unexport();
+        this._dbus = null;
+        this._fileMon.cancel();
+        this._fileMon = null;
         GLib.source_remove(this._poll);
         this._poll = 0;
         this._forgetBox();
@@ -167,6 +191,30 @@ export default class NeroNotesExtension extends Extension {
         } catch (e) {
             console.warn(`nero-notes: cannot write the notes settings: ${e.message}`);
         }
+    }
+
+    _opacityFromFile() {
+        const o = readOpacity();
+        if (o === null || Math.abs(o - this._settings.get_double('opacity')) < 0.001)
+            return;
+        // not written back: a note may already have written the next step
+        this._fromFile = true;
+        this._settings.set_double('opacity', o);
+        this._fromFile = false;
+    }
+
+    // D-Bus, for the notes: Alt held with the pointer on a note window. Nothing is told
+    // about the keys anywhere else.
+    AltOnNote() {
+        const [x, y, mods] = global.get_pointer();
+        if (!(mods & Clutter.ModifierType.MOD1_MASK))
+            return false;
+        return global.get_window_actors().some(a => {
+            const w = a.meta_window;
+            const r = w.get_frame_rect();
+            return w.get_wm_class() === 'nero-notes' && !w.minimized &&
+                x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+        });
     }
 
     _showEye() {

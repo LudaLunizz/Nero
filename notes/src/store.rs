@@ -430,6 +430,14 @@ pub fn read_note_opacity() -> Option<f32> {
     parse_opacity(&fs::read(settings_file()).ok()?)
 }
 
+/// Set the note opacity for every note (Alt + wheel on a note), as the extension does.
+pub fn write_note_opacity(o: f32) -> io::Result<()> {
+    write_atomic(
+        &settings_file(),
+        format!("{{\"opacity\":{}}}\n", clamp_note_opacity(o)).as_bytes(),
+    )
+}
+
 /// `{"opacity": x}`; other keys are ignored, no `opacity` key is fully opaque.
 fn parse_opacity(bytes: &[u8]) -> Option<f32> {
     #[derive(Deserialize)]

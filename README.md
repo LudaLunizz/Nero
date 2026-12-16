@@ -393,6 +393,8 @@ Sticky notes that stay where you put them: each note is a small borderless windo
 with its own colour, size and spot, on one workspace or all of them, on top if you
 want. Ctrl+click puts notes in a group, Ctrl+drag moves the whole group. The text
 is saved while you type and encrypted on disk with a key in your GNOME keyring.
+Hold Alt and turn the mouse wheel over a note to make every note more or less
+see-through (the same setting as the opacity slider; the notes follow it at once).
 
 An **eye** in the top bar, next to the clock: click it to show every note or hide
 them all; it is shut while no note is on screen and dimmed while the service is

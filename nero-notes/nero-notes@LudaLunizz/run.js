@@ -43,10 +43,22 @@ export async function state() {
     return {open: Number.isFinite(open) ? open : 0, running: active.out === 'active', installed: st.ok};
 }
 
-// ~/.config/nero-notes/settings.json, which every open note follows.
+// ~/.config/nero-notes/settings.json, which every open note follows (and changes
+// on Alt + wheel).
+export const settingsPath = () =>
+    GLib.build_filenamev([GLib.get_user_config_dir(), 'nero-notes', 'settings.json']);
+
 export function writeSettings(opacity) {
-    const dir = GLib.build_filenamev([GLib.get_user_config_dir(), 'nero-notes']);
-    GLib.mkdir_with_parents(dir, 0o700);
-    GLib.file_set_contents(GLib.build_filenamev([dir, 'settings.json']),
-        JSON.stringify({opacity}) + '\n');
+    GLib.mkdir_with_parents(GLib.path_get_dirname(settingsPath()), 0o700);
+    GLib.file_set_contents(settingsPath(), JSON.stringify({opacity}) + '\n');
+}
+
+// The opacity in the file, or null when it cannot be read.
+export function readOpacity() {
+    try {
+        const o = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(settingsPath())[1])).opacity;
+        return typeof o === 'number' ? o : null;
+    } catch {
+        return null;
+    }
 }
