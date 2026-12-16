@@ -34,7 +34,21 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.24
+## What's new in 0.2.25
+
+**The notes follow opacity at once, Alt + wheel on a note, and a tidier eye** (#158 #159, PR #160).
+
+- Open notes follow the opacity setting the moment it changes (they used to
+  take a second or two).
+- Hold Alt and turn the mouse wheel over a note: every note gets more or less
+  see-through, also when that note is not the active window.
+- The eye's icon changes the moment you click it; its right-click menu opens on
+  GNOME 50; with the budsd extension it sits right next to the headphones
+  button; and it is narrower in the top bar.
+
+[Release notes 0.2.25](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.25)
+
+### In 0.2.24
 
 **Dropping a window in the top band on your main screen maximizes it, no more F11** (#155, PR #156).
 
