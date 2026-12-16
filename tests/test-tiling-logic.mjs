@@ -68,14 +68,24 @@ const sizes = [R(0, 0, 2560, 1440), R(0, 0, 1024, 600), R(0, 0, 1440, 2560)].map
 eq("assistant same size on every screen", sizes, [sizes[0], sizes[0], sizes[0]]);
 print("test-logic assistant: all passed");
 
-// held once on the top row of a screen below (your layout: HDMI-1 above DP-1)
-import { holdEdges } from "../nero-tiling/nero-tiling@LudaLunizz/logic.js";
+// held once at every shared top edge (your layout: HDMI-1 above DP-1, HDMI-2 under DP-1), never at a side
+import { holdEdges, holdStep } from "../nero-tiling/nero-tiling@LudaLunizz/logic.js";
 const MONS = [R(1536, 2560, 1024, 600), R(0, 1120, 2560, 1440), R(640, 40, 1920, 1080), R(2560, 0, 2560, 1440)];
-eq("hold: HDMI-1 down onto DP-1, middle left open", holdEdges(MONS, 2, () => R(1100, 1128, 300, 100)), [{ mon: 1, y: 1120, x1: 640, x2: 1100 }, { mon: 1, y: 1120, x1: 1400, x2: 2560 }]);
-eq("hold: no assistant, the whole shared edge", holdEdges(MONS, 2, () => null), [{ mon: 1, y: 1120, x1: 640, x2: 2560 }]);
-eq("hold: DP-1 down onto the 7-inch", holdEdges(MONS, 1, () => null), [{ mon: 0, y: 2560, x1: 1536, x2: 2560 }]);
-eq("hold: nothing below DP-3", holdEdges(MONS, 3, () => null), []);
-eq("hold: drag from outside every screen", holdEdges(MONS, -1, () => null), []);
+eq("hold edges: HDMI-2/DP-1 and DP-1/HDMI-1 (shared width only); DP-3 is a side, none",
+  holdEdges(MONS), [{ mon: 0, y: 2560, x1: 1536, x2: 2560 }, { mon: 1, y: 1120, x1: 640, x2: 2560 }]);
+eq("hold edges: side by side only = none", holdEdges([R(0, 0, 100, 100), R(100, 0, 100, 100)]), []);
+const walk = (h, ys, x = 700) => ys.map((y) => holdStep(h, { x, y }));
+const HE = () => ({ y: 1120, x1: 640, x2: 2560, dir: "up", held: false });
+// up from DP-1: held on its top row, pull back 10 px, push through, then held again coming down
+eq("hold up: stop, back, through, re-armed down", walk(HE(), [1500, 1120, 1125, 1131, 1120, 1112, 1105, 1121]), ["up", "up", "up", null, null, null, "down", "down"]);
+const h2 = HE(); walk(h2, [1500, 1120]);
+eq("hold up: held on the top row", h2.held, true);
+eq("hold up: a small wiggle does not open it", walk(h2, [1125, 1130, 1120]), ["up", "up", "up"]);
+const h3 = { ...HE(), dir: "down" };
+eq("hold down: stop, back up, through, held again going up", walk(h3, [500, 1120, 1105, 1110, 1200, 1500]), ["down", "down", null, null, "up", "up"]);
+eq("hold down: past the edge's x range, then holds going up", walk({ ...HE(), dir: "down" }, [500, 1300], 300), ["down", "up"]);
+const h4 = HE(); walk(h4, [1120], 300);
+eq("hold up: outside the edge's x range never held", h4.held, false);
 print("test-logic hold: all passed");
 
 // Ctrl-linked resize
