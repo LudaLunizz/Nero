@@ -34,7 +34,16 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.25
+## What's new in 0.2.26
+
+**The notes eye tells you what it is** (#162, PR #163).
+
+- Hover the eye in the top bar and it says *Notes by Nero* (below the eye, or
+  above it when the panel is at the bottom of the screen).
+
+[Release notes 0.2.26](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.26)
+
+### In 0.2.25
 
 **The notes follow opacity at once, Alt + wheel on a note, and a tidier eye** (#158 #159, PR #160).
 
