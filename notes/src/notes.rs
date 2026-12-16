@@ -156,6 +156,14 @@ pub fn run_note(id: Option<String>, at: Option<[f32; 2]>) -> eframe::Result {
             cc.egui_ctx.request_repaint();
             crate::quit::install(&cc.egui_ctx);
             crate::quit::watch_file(&cc.egui_ctx, &store::notes_dir(), HIDE_MARKER);
+            // the opacity slider and Alt + wheel: every note follows at once
+            let settings = store::settings_file();
+            if let Some(dir) = settings.parent() {
+                if let Err(e) = std::fs::create_dir_all(dir) {
+                    eprintln!("nero-notes: {}: {e}", dir.display());
+                }
+                crate::quit::watch_file(&cc.egui_ctx, dir, "settings.json");
+            }
             let mut app = NoteApp::new(note, lock);
             app.focus_text = !explicit;
             Ok(Box::new(app))
@@ -259,6 +267,43 @@ fn remove_lock(path: &Path) {
     {
         eprintln!("nero-notes: cannot remove {}: {e}", path.display());
     }
+}
+
+/// Whether GNOME Shell (the nero-notes extension) sees Alt held with the pointer on a
+/// note. One session-bus connection for the process; false when there is no answer.
+fn shell_alt_on_note() -> bool {
+    type Bus = (tokio::runtime::Runtime, oo7::zbus::Connection);
+    static BUS: std::sync::OnceLock<Option<Bus>> = std::sync::OnceLock::new();
+    let Some((rt, conn)) = BUS.get_or_init(|| {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .inspect_err(|e| eprintln!("nero-notes: no Alt + wheel ({e})"))
+            .ok()?;
+        let conn = rt
+            .block_on(oo7::zbus::Connection::session())
+            .inspect_err(|e| eprintln!("nero-notes: no Alt + wheel ({e})"))
+            .ok()?;
+        Some((rt, conn))
+    }) else {
+        return false;
+    };
+    rt.block_on(async {
+        let call = conn.call_method(
+            Some("org.gnome.Shell"),
+            "/io/github/LudaLunizz/NeroNotes",
+            Some("io.github.LudaLunizz.NeroNotes"),
+            "AltOnNote",
+            &(),
+        );
+        // lint-allow(swallowed-error): no extension or no answer: a plain wheel, the text scrolls
+        let reply = tokio::time::timeout(Duration::from_millis(200), call)
+            .await
+            .ok()?
+            .ok()?;
+        reply.body().deserialize::<bool>().ok()
+    })
+    .unwrap_or(false)
 }
 
 const FADE: Duration = Duration::from_millis(200);
@@ -447,16 +492,11 @@ impl NoteApp {
         }
     }
 
-    /// Follow the opacity setting: check settings.json's time stamp every second,
-    /// read it only when it changed. A file that is gone is fully opaque; one that cannot
-    /// be read (half written) keeps the opacity there was.
+    /// Follow the opacity setting: a stat of settings.json per frame (`quit::watch_file`
+    /// wakes the note when it is written), read only when it changed. A file that is gone
+    /// is fully opaque; one that cannot be read (half written) keeps the opacity there was.
     fn follow_opacity(&mut self) {
         let now = Instant::now();
-        if let Some((at, _)) = self.opacity_checked
-            && now.duration_since(at) < Duration::from_secs(1)
-        {
-            return;
-        }
         let mtime = std::fs::metadata(store::settings_file())
             .and_then(|m| m.modified())
             // lint-allow(swallowed-error): no settings file means full opacity, as documented
@@ -469,6 +509,36 @@ impl NoteApp {
             } else if let Some(o) = store::read_note_opacity() {
                 self.opacity = o;
             }
+        }
+    }
+
+    /// Alt + mouse wheel over a note: every note's paper 5 % more (up) or less (down)
+    /// solid, through settings.json as the slider in the settings does. The wheel events
+    /// are taken out, so the text does not scroll as well.
+    fn alt_wheel_opacity(&mut self, raw: &mut egui::RawInput) {
+        let mut alt = None;
+        let mut step = 0.0;
+        raw.events.retain(|e| match e {
+            egui::Event::MouseWheel {
+                delta, modifiers, ..
+            } if delta.y != 0.0 => {
+                // winit (and XWayland) only know the keys while the note has the keyboard
+                if !*alt.get_or_insert_with(|| modifiers.alt || shell_alt_on_note()) {
+                    return true;
+                }
+                // shortcut: one step per wheel event, a touchpad steps fast; scale by unit if one is used
+                step += 0.05 * delta.y.signum();
+                false
+            }
+            _ => true,
+        });
+        if step == 0.0 {
+            return;
+        }
+        let o = (store::clamp_note_opacity(self.opacity + step) * 20.0).round() / 20.0;
+        self.opacity = o;
+        if let Err(e) = store::write_note_opacity(o) {
+            eprintln!("nero-notes: cannot save the opacity: {e}");
         }
     }
 
@@ -818,6 +888,10 @@ impl eframe::App for NoteApp {
     /// Clear to nothing: the panels paint the (maybe see-through) paper.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.0; 4]
+    }
+
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.alt_wheel_opacity(raw);
     }
 
     /// Runs while the window is still hidden: set its type and states as properties,

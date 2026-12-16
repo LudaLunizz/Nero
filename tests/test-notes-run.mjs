@@ -2,7 +2,7 @@
 // Run with XDG_CONFIG_HOME pointing at an empty temp folder (run.sh does).
 import GLib from 'gi://GLib';
 import System from 'system';
-import {run, writeSettings} from '../nero-notes/nero-notes@LudaLunizz/run.js';
+import {readOpacity, run, writeSettings} from '../nero-notes/nero-notes@LudaLunizz/run.js';
 
 const loop = new GLib.MainLoop(null, /* is_running = */ false);
 const assert = (c, m) => { if (!c) { printerr(`FAIL: ${m}`); System.exit(1); } };
@@ -17,6 +17,12 @@ const assert = (c, m) => { if (!c) { printerr(`FAIL: ${m}`); System.exit(1); } }
     const path = GLib.build_filenamev([GLib.get_user_config_dir(), 'nero-notes', 'settings.json']);
     const [, bytes] = GLib.file_get_contents(path);
     assert(JSON.parse(new TextDecoder().decode(bytes)).opacity === 0.55, 'opacity written');
+    assert(readOpacity() === 0.55, 'opacity read back');
+    // as a note writes it on Alt + wheel; a half-written file reads as nothing
+    GLib.file_set_contents(path, '{"opacity":0.35}\n');
+    assert(readOpacity() === 0.35, 'opacity written by a note');
+    GLib.file_set_contents(path, '{ half');
+    assert(readOpacity() === null, 'a broken file is no opacity');
     print('test-notes-run ok');
     loop.quit();
 })().catch(e => { printerr(e); System.exit(1); });

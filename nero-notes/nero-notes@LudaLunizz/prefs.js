@@ -34,7 +34,7 @@ export default class NeroNotesPrefs extends ExtensionPreferences {
         settings.bind('monitor', screen, 'text', Gio.SettingsBindFlags.DEFAULT);
         look.add(screen);
 
-        const opacity = new Adw.ActionRow({title: 'Note opacity', subtitle: 'How solid the paper is; the text stays solid. Open notes follow within a second.'});
+        const opacity = new Adw.ActionRow({title: 'Note opacity', subtitle: 'How solid the paper is; the text stays solid. Open notes follow at once. Alt + wheel on a note changes it too.'});
         const adj = new Gtk.Adjustment({lower: 0.3, upper: 1.0, step_increment: 0.05, page_increment: 0.1});
         const scale = new Gtk.Scale({adjustment: adj, digits: 2, draw_value: true, hexpand: true, width_request: 240, valign: Gtk.Align.CENTER});
         scale.set_format_value_func((_s, v) => `${Math.round(v * 100)} %`);
