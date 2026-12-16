@@ -1,0 +1,2 @@
+/* GNOME gives every panel button 12px each side; the eye is a single small icon */
+.panel-button.nero-notes-eye { -natural-hpadding: 6px; -minimum-hpadding: 6px; }
