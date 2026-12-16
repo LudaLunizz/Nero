@@ -31,6 +31,7 @@ class NeroNotesEye extends PanelMenu.Button {
         this._menu.actor.hide();
         this._manager = new PopupMenu.PopupMenuManager(this);
         this._manager.addMenu(this._menu);
+        this.add_style_class_name('nero-notes-eye');
         this._menu.connect('open-state-changed', (_m, open) => {
             if (open) {
                 this.add_style_pseudo_class('active');
