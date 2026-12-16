@@ -34,7 +34,20 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.26
+## What's new in 0.2.27
+
+**Every drag stops once at a screen's top edge, and the top no longer lags** (#165 #166, PR #167).
+
+- Drag any window (maximized or not, tiled or not) across the top edge of a
+  screen, down onto it or up off it: it stops once on that screen's top row so
+  you can drop it there to maximize. Pull back 10 px and push again to go
+  through. Side edges never stop.
+- Dragging near the top of a screen is smoother: each screen's layouts and
+  snap assistant are worked out once per drag instead of on every tick.
+
+[Release notes 0.2.27](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.27)
+
+### In 0.2.26
 
 **The notes eye tells you what it is** (#162, PR #163).
 
