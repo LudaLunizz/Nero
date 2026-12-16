@@ -14,7 +14,7 @@ import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import * as SwitcherPopup from "resource:///org/gnome/shell/ui/switcherPopup.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
-import { layoutFor, tileRects, placeNew, tileAt, dropTarget, restoreRect, edgeTarget, assistantLayout, miniAt, holdEdges, grabSides, linkedStep, tileOf, nextTile, enteringTile, withFull, retileAssign, onScreen } from "./logic.js";
+import { layoutFor, tileRects, placeNew, tileAt, dropTarget, restoreRect, edgeTarget, assistantLayout, miniAt, holdEdges, holdStep, grabSides, linkedStep, tileOf, nextTile, enteringTile, withFull, retileAssign, onScreen } from "./logic.js";
 import { hookAppMenu, monitorForConnector, connectorOf } from "./appmenu.js";
 import { Overlay } from "./overlay.js";
 import { Indicator } from "./indicator.js";
@@ -360,35 +360,49 @@ export default class NeroTiling extends Extension {
   // from the tile where Alt went down to the tile under the pointer. A
   // window that was tiled gets its old size back once it moves.
   _onGrabBegin(w, op) {
-    // a fullscreen or maximized window reports allows_resize() false, and the drag pulls it out: take it too
-    if (!w || !(tileable(w) || w.is_fullscreen() || isMax(w))) return;
+    if (!w) return;
     const name = grabName(op);
+    // every moved window is held once at a top edge, also one Nero does not tile
+    if (name === "MOVING" && !(tileable(w) || w.is_fullscreen() || isMax(w)) && w.get_window_type() === Meta.WindowType.NORMAL) {
+      this._stopDrag();
+      const [x, y] = global.get_pointer();
+      this._drag = { w, start: { x, y }, holdOnly: true };
+      this._makeHolds(this._drag);
+      this._dragTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => this._dragTick());
+      return;
+    }
+    // a fullscreen or maximized window reports allows_resize() false, and the drag pulls it out: take it too
+    if (!(tileable(w) || w.is_fullscreen() || isMax(w))) return;
     const sides = grabSides(name);
     if (sides) return void (this._on("linked-resize") && this._startResize(w, ...sides));
     if (name !== "MOVING") return;
     this._stopDrag();
     const [x, y] = global.get_pointer();
     this._drag = { w, start: { x, y }, startFrame: plain(w.get_frame_rect()), spanFrom: -1, target: null, moved: false };
-    this._holdBelow(this._drag);
+    this._makeHolds(this._drag);
     this._dragTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => this._dragTick());
   }
 
-  // A drag going down onto a screen below stops once on its top row (beside the
-  // snap assistant's middle), so the top band's full screen can be hit; pull back
-  // up and push again to go through (user, 15 Dec)
-  _holdBelow(d) {
-    const ws = d.w.get_workspace();
+  // A drag over the top edge of a screen (going down onto it, or up off it)
+  // stops once on that screen's top row, so its top band's maximize can be
+  // hit; pull back 10 px and push again to go through. Side edges never stop
+  // (user, 15 + 16 Dec)
+  _makeHolds(d) {
     const mons = [...Array(global.display.get_n_monitors()).keys()].map((i) => plain(global.display.get_monitor_geometry(i)));
-    const gapOf = (i) => (ws && this._on("snap-assistant") ? assistantLayout(this._layouts(i), plain(ws.get_work_area_for_monitor(i))).panel : null);
-    d.holds = [];
-    for (const e of holdEdges(mons, monitorAt(d.start), gapOf)) {
-      try {
-        // the pointer may go up through it, not down: it rests on the row above, the screen's top row
-        const barrier = new Meta.Barrier({ backend: global.backend, x1: e.x1, y1: e.y + 1, x2: e.x2, y2: e.y + 1, directions: Meta.BarrierDirection.NEGATIVE_Y });
-        d.holds.push({ ...e, barrier, held: false });
-      } catch (err) {
-        console.error(`nero-tiling: no pointer barrier: ${err}`);
-      }
+    d.holds = holdEdges(mons).map((e) => ({ ...e, dir: d.start.y < e.y ? "down" : "up", held: false, barrier: null }));
+    d.holds.forEach((h) => this._arm(h));
+  }
+
+  _arm(h) {
+    h.barrier?.destroy();
+    h.barrier = null;
+    if (!h.dir) return;
+    // down: a barrier just under row y that lets the pointer back up; up: one on row y that lets it back down
+    const y = h.dir === "down" ? h.y + 1 : h.y;
+    try {
+      h.barrier = new Meta.Barrier({ backend: global.backend, x1: h.x1, y1: y, x2: h.x2, y2: y, directions: h.dir === "down" ? Meta.BarrierDirection.NEGATIVE_Y : Meta.BarrierDirection.POSITIVE_Y });
+    } catch (err) {
+      console.error(`nero-tiling: no pointer barrier: ${err}`);
     }
   }
 
@@ -398,13 +412,10 @@ export default class NeroTiling extends Extension {
     const [x, y, mods] = global.get_pointer();
     const p = { x, y };
     for (const h of d.holds) {
-      if (!h.barrier) continue;
-      if (p.y >= h.y && p.x >= h.x1 && p.x <= h.x2) h.held = true;
-      else if (h.held && p.y < h.y - 10) {
-        h.barrier.destroy();
-        h.barrier = null;
-      }
+      const was = h.dir;
+      if (holdStep(h, p) !== was) this._arm(h);
     }
+    if (d.holdOnly) return GLib.SOURCE_CONTINUE;
     if (!d.moved && Math.hypot(x - d.start.x, y - d.start.y) > 4) {
       d.moved = true;
       const orig = this._on("restore-original-size") ? d.w._neroOrig : null;

@@ -92,22 +92,35 @@ export function assistantLayout(layouts, wa, size = 80, gap = 12, pad = 10) {
   return { panel, minis };
 }
 
-// Where a window drag that starts on screen `from` is held once: the top row of
-// each screen right below it, along the edge they share, minus the gap gapOf(i)
-// returns for screen i (the snap assistant's middle, or null). [{mon, y, x1, x2}]
-export function holdEdges(monitors, from, gapOf) {
-  const u = monitors[from];
-  if (!u) return [];
+// Where a window drag is held once: every top edge one screen shares with a
+// screen above it (never a side edge), the whole shared width, both ways.
+// Row y = the lower screen's top row. [{mon, y, x1, x2}]
+export function holdEdges(monitors) {
   const out = [];
-  monitors.forEach((b, i) => {
-    if (i === from || b.y !== u.y + u.height) return;
+  monitors.forEach((b, i) => monitors.forEach((u, j) => {
+    if (i === j || b.y !== u.y + u.height) return;
     const x1 = Math.max(u.x, b.x), x2 = Math.min(u.x + u.width, b.x + b.width);
-    if (x2 <= x1) return;
-    const gap = gapOf(i);
-    const parts = gap ? [[x1, Math.min(x2, gap.x)], [Math.max(x1, gap.x + gap.width), x2]] : [[x1, x2]];
-    for (const [a, z] of parts) if (z > a) out.push({ mon: i, y: b.y, x1: a, x2: z });
-  });
+    if (x2 > x1) out.push({ mon: i, y: b.y, x1, x2 });
+  }));
   return out;
+}
+
+// One drag tick for hold h ({y, x1, x2, dir, held}) at pointer p. dir is
+// the way it blocks: "down" (from above), "up" (from below) or null (let
+// through). Held = resting on row y; pulled back 10 px = the next push goes
+// through; once the pointer is 10 px past the edge it holds again the other
+// way. Returns the new dir: the caller re-makes the barrier when it changes.
+export function holdStep(h, p) {
+  if (h.dir && p.x >= h.x1 && p.x <= h.x2 && p.y >= h.y && p.y <= h.y + 1) h.held = true;
+  const above = p.y < h.y - 10, below = p.y > h.y + 10;
+  if (h.held && ((h.dir === "down" && above) || (h.dir === "up" && below))) {
+    h.dir = null;
+    h.from = above ? "above" : "below";
+  } else if (h.dir === null ? (h.from === "above" ? below : above) : (h.dir === "down" ? below : above)) {
+    h.dir = below ? "up" : "down";
+  } else return h.dir;
+  h.held = false;
+  return h.dir;
 }
 
 // The small tile under point p, or null.
