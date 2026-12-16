@@ -74,8 +74,32 @@ class NeroNotesEye extends PanelMenu.Button {
                 return act ? Clutter.EVENT_STOP : Clutter.EVENT_PROPAGATE;
             });
         }
-        this.connect('destroy', () => this._menu.destroy());
+        // panel buttons have no tooltip: a label like the dash's app names
+        this._tip = new St.Label({text: 'Notes by Nero', style_class: 'dash-label', visible: false});
+        Main.uiGroup.add_child(this._tip);
+        this.connect('notify::hover', () => this._showTip(this.hover && !this._menu.isOpen));
+        this._menu.connect('open-state-changed', () => this._showTip(false));
+        this.connect('destroy', () => {
+            this._menu.destroy();
+            this._tip.destroy();
+        });
         this.refresh();
+    }
+
+    // below the eye, or above it when the panel sits at the bottom of the screen
+    _showTip(on) {
+        if (!on) {
+            this._tip.hide();
+            return;
+        }
+        const [x, y] = this.get_transformed_position();
+        const [w, h] = this.get_transformed_size();
+        const mon = Main.layoutManager.findMonitorForActor(this);
+        this._tip.show();
+        const tw = this._tip.width, th = this._tip.height;
+        const below = !mon || y + h + 6 + th <= mon.y + mon.height;
+        const left = mon ? Math.min(Math.max(x + (w - tw) / 2, mon.x), mon.x + mon.width - tw) : x;
+        this._tip.set_position(Math.round(left), Math.round(below ? y + h + 6 : y - th - 6));
     }
 
     _apply(s) {
