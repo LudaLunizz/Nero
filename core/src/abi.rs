@@ -9,8 +9,8 @@
 //! bytes at the returned pointer. The answer stays valid until the next call.
 
 use crate::{
-    Point, Rect, free_space as fs, keep_model as km, layout_model as lm, line_groups as lg, resize,
-    touchpad as tp, ws_model as wm,
+    Point, Rect, api, free_space as fs, keep_model as km, layout_model as lm, line_groups as lg,
+    resize, touchpad as tp, ws_model as wm,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -269,6 +269,20 @@ fn dispatch(f: &str, a: &[Value]) -> Res {
             &arg::<Vec<km::Monitor>>(a, 0, "monitors")?,
             opt::<Option<String>>(a, 1, "saved", None)?.as_deref(),
         )),
+        "apiList" => ok(api::list(
+            &arg::<Vec<api::Win>>(a, 0, "windows")?,
+            &arg::<Vec<lm::Monitor>>(a, 1, "monitors")?,
+        )),
+        "apiMonitors" => ok(api::monitors(
+            &arg::<Vec<lm::Monitor>>(a, 0, "monitors")?,
+            arg(a, 1, "primary")?,
+        )),
+        "apiPlace" => ok(api::place(
+            &arg(a, 0, "window")?,
+            &arg(a, 1, "spot")?,
+            &arg::<Vec<lm::Monitor>>(a, 2, "monitors")?,
+        )?),
+        "apiAct" => ok(api::act(&arg::<String>(a, 0, "name")?)?),
         _ => Err(format!("unknown function {f:?}")),
     }
 }

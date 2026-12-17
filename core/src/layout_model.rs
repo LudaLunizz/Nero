@@ -567,6 +567,7 @@ pub enum Action {
     Maximize,
     Above,
     Minimize,
+    Unminimize,
 }
 
 /// The steps that put a claimed window on its saved place. With `run`, only
