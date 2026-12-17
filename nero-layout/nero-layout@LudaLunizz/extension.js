@@ -34,6 +34,18 @@ const WORKSPACES_SETTLE_MS = 500;
 const DONE_FLAG = '__neroLayoutLoginDone';
 const NO_RECT = {x: 0, y: 0, width: 0, height: 0};
 
+// The window API on the session bus (for the nero-mcp helper and scripts).
+// Positions are shares (0..1) of a monitor's work area; ids are Meta window ids.
+const API_PATH = '/io/github/LudaLunizz/Nero/Windows';
+const API_IFACE = `<node><interface name="io.github.LudaLunizz.Nero.Windows">
+  <method name="ListWindows"><arg type="s" direction="out" name="json"/></method>
+  <method name="ListMonitors"><arg type="s" direction="out" name="json"/></method>
+  <method name="Place"><arg type="t" direction="in" name="id"/><arg type="s" direction="in" name="connector"/>
+    <arg type="d" direction="in" name="x"/><arg type="d" direction="in" name="y"/>
+    <arg type="d" direction="in" name="width"/><arg type="d" direction="in" name="height"/></method>
+  <method name="Act"><arg type="t" direction="in" name="id"/><arg type="s" direction="in" name="action"/></method>
+</interface></node>`;
+
 const stateFile = () => Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_state_dir(), 'nero', 'layout.json']));
 
 const log = makeLog('nero-layout');
@@ -53,6 +65,23 @@ const anyMaximized = w => w.get_maximized ? w.get_maximized() !== 0
     : w.maximizedHorizontally || w.maximizedVertically;
 const maximize = w => w.get_maximized ? w.maximize(Meta.MaximizeFlags.BOTH) : w.maximize();
 const unmaximize = w => w.get_maximized ? w.unmaximize(Meta.MaximizeFlags.BOTH) : w.unmaximize();
+
+// One step from the core (layout_model.rs Action) carried out on w.
+function doStep(w, a) {
+    switch (a.do) {
+    case 'stick': w.stick(); break;
+    case 'workspace': w.change_workspace_by_index(a.index, /* append = */ false); break;
+    case 'unfullscreen': w.unmake_fullscreen(); break;
+    case 'unmaximize': unmaximize(w); break;
+    case 'toMonitor': w.move_to_monitor(a.monitor); break;
+    case 'moveResize': w.move_resize_frame(/* user_op = */ false, a.rect.x, a.rect.y, a.rect.width, a.rect.height); break;
+    case 'maximize': maximize(w); break;
+    case 'above': w.make_above(); break;
+    case 'minimize': w.minimize(); break;
+    case 'unminimize': w.unminimize(); break;
+    default: log(`unknown action ${a.do}`);
+    }
+}
 
 // A stable id per window for the core (kept on the window object).
 let nextId = 1;
@@ -182,9 +211,13 @@ export default class NeroLayout extends Extension {
             }
             this._whenWorkspacesReady(() => this._startRestore(file, /* manual = */ false));
         }
+        this._api = Gio.DBusExportedObject.wrapJSObject(API_IFACE, new WindowApi(() => this._monitors()));
+        this._api.export(Gio.DBus.session, API_PATH);
     }
 
     disable() {
+        this._api?.unexport();
+        this._api = null;
         // the rest runs also when the core call throws (a broken wasm): no timer or
         // handler may outlive the extension
         try {
@@ -421,20 +454,8 @@ export default class NeroLayout extends Extension {
             monitors: this._monitors(),
         };
         try {
-            for (const a of call('lyPlace', this._model, facts, run)) {
-                switch (a.do) {
-                case 'stick': w.stick(); break;
-                case 'workspace': w.change_workspace_by_index(a.index, /* append = */ false); break;
-                case 'unfullscreen': w.unmake_fullscreen(); break;
-                case 'unmaximize': unmaximize(w); break;
-                case 'toMonitor': w.move_to_monitor(a.monitor); break;
-                case 'moveResize': w.move_resize_frame(/* user_op = */ false, a.rect.x, a.rect.y, a.rect.width, a.rect.height); break;
-                case 'maximize': maximize(w); break;
-                case 'above': w.make_above(); break;
-                case 'minimize': w.minimize(); break;
-                default: log(`unknown action ${a.do}`);
-                }
-            }
+            for (const a of call('lyPlace', this._model, facts, run))
+                doStep(w, a);
         } catch (err) {
             log(`placing ${w.get_title()} failed: ${err.message}`);
         }
@@ -461,6 +482,71 @@ export default class NeroLayout extends Extension {
             } catch (e) {
                 log(`could not start ${id}: ${e.message}`);
             }
+        }
+    }
+}
+
+// The D-Bus window API. Every check and decision is the core's (core/src/api.rs);
+// a refused request throws, which the caller gets as a D-Bus error.
+class WindowApi {
+    constructor(monitors) {
+        this._monitors = monitors;
+    }
+
+    _window(id) {
+        const w = global.display.list_all_windows().find(x => x.get_id() === Number(id));
+        if (!w || !w.get_compositor_private())
+            throw new Error(`no window ${id}`);
+        return w;
+    }
+
+    ListWindows() {
+        const focus = global.display.get_focus_window();
+        const wins = global.display.sort_windows_by_stacking(global.display.list_all_windows()).map(w => ({
+            id: w.get_id(),
+            title: w.get_title() ?? '',
+            app: appIdOf(w),
+            normal: w.get_window_type() === Meta.WindowType.NORMAL,
+            skipTaskbar: w.is_skip_taskbar(),
+            transient: !!w.get_transient_for(),
+            monitor: w.get_monitor(),
+            frame: plainRect(w.get_frame_rect()),
+            workspace: w.is_on_all_workspaces() ? null : w.get_workspace()?.index() ?? null,
+            maximized: isMaximized(w),
+            fullscreen: w.is_fullscreen(),
+            minimized: w.minimized,
+            focused: w === focus,
+        }));
+        return JSON.stringify(call('apiList', wins, this._monitors()));
+    }
+
+    ListMonitors() {
+        return JSON.stringify(call('apiMonitors', this._monitors(), Main.layoutManager.primaryIndex));
+    }
+
+    Place(id, connector, x, y, width, height) {
+        const w = this._window(id);
+        const facts = {
+            normal: w.get_window_type() === Meta.WindowType.NORMAL,
+            monitor: w.get_monitor(),
+            maximized: isMaximized(w),
+            anyMaximized: anyMaximized(w),
+            fullscreen: w.is_fullscreen(),
+            minimized: w.minimized,
+        };
+        for (const a of call('apiPlace', facts, {connector, x, y, width, height}, this._monitors()))
+            doStep(w, a);
+    }
+
+    Act(id, action) {
+        const what = call('apiAct', action); // throws on an unknown action
+        const w = this._window(id);
+        switch (what) {
+        case 'focus': Main.activateWindow(w); break;
+        case 'maximize': maximize(w); break;
+        case 'unmaximize': unmaximize(w); break;
+        case 'minimize': w.minimize(); break;
+        case 'close': w.delete(global.get_current_time()); break; // asks the app; unsaved work prompts as usual
         }
     }
 }

@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod abi;
+pub mod api;
 pub mod fit;
 pub mod free_space;
 pub mod keep_model;
