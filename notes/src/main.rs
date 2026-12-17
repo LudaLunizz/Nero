@@ -1,6 +1,7 @@
 //! nero-notes: sticky notes for the Nero desktop, one small window and process per note.
 //! Taken out of Planner (0.21.11); the notes look and work the same.
 
+mod board;
 mod crypt;
 mod import;
 mod notes;
@@ -18,12 +19,15 @@ USAGE:
     nero-notes show             open every note, hidden ones too
     nero-notes hide             hide every open note (kept, shown again by `show`)
     nero-notes new [--at X,Y]   a new empty note (at X,Y, else at the pointer)
-    nero-notes status           the number of open notes
+    nero-notes board            open the board (an endless canvas for pictures, links, text);
+                                on when \"board\": true in settings.json
+    nero-notes status           the number of open notes (the board counts as one)
     nero-notes import-planner   copy Planner's notes here (once; Planner's are left alone)
     nero-notes recovery-code    print the data key as a recovery code (keep it safe)
     nero-notes restore-key [CODE]   put the key back in the keyring (CODE or a line on stdin)
     nero-notes note --new [--at X,Y]   new note (internal)
     nero-notes note <id>        open one note (internal)
+    nero-notes board-window     the board's window (internal)
 
 OPTIONS:
     --wayland      run as a native Wayland client (window positions are then not restored)
@@ -104,7 +108,7 @@ fn main() {
     }
     // the processes that save or start notes: a stop signal from here on ends them the
     // normal way (a note saves first; `serve` and `show` stop before the next launch)
-    if matches!(cmd, Some("note" | "serve" | "show")) {
+    if matches!(cmd, Some("note" | "board-window" | "serve" | "show")) {
         quit::catch_early();
     }
     // a bad `--at` ("10x20", "NaN,0", nothing after it) is said, not dropped
@@ -148,6 +152,11 @@ fn main() {
                 Err(e) => fail(&format!("cannot open a new note: {e}")),
             }
         }
+        Some("board") => match notes::spawn_self(&["board-window"]) {
+            Ok(()) => Ok(()),
+            Err(e) => fail(&format!("cannot open the board: {e}")),
+        },
+        Some("board-window") => board::run_board(),
         Some("status") => {
             println!("{}", notes::open_count());
             Ok(())
