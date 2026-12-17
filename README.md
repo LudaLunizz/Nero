@@ -395,6 +395,17 @@ it for you after 15 seconds.
 Shut down at 2 AM with 14 windows across 3 monitors? Log back in and they're all
 exactly where you left them. That's it. That's the feature.
 
+It also puts a small **window API** on the session bus
+(`io.github.LudaLunizz.Nero.Windows`): list the windows and monitors, place a
+window on a spot of a monitor, focus, maximize, minimize or close it. The
+[`nero-mcp`](mcp/README.md) helper puts that API in front of an AI client as an
+MCP server (stdio, no network port; closing windows only with `--allow-close`):
+
+```sh
+cd mcp && cargo build --release --locked
+claude mcp add nero -- "$PWD/target/release/nero-mcp"
+```
+
 ### 4. nero-workspaces
 
 <p align="center">
@@ -462,7 +473,7 @@ geometry — it's all Rust, compiled to WebAssembly. GNOME Shell only lets JavaS
 touch windows, so the extensions are thin JS wrappers that ask the core where things
 go and carry out what comes back.
 
-No daemon. No D-Bus. Synchronous, in-process, and a Rust panic becomes a JS
+No daemon. The core needs no D-Bus (only nero-layout's optional window API uses it). Synchronous, in-process, and a Rust panic becomes a JS
 exception instead of crashing your desktop. If the core is missing or broken, the
 extensions fall back to what GNOME does on its own: a password
 prompt still opens, a drag still drops.
