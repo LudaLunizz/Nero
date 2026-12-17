@@ -34,7 +34,20 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.27
+## What's new in 0.2.28
+
+**A window API, and an MCP server for it** (#169, PR #170).
+
+- nero-layout puts a small window API on the session bus
+  (`io.github.LudaLunizz.Nero.Windows`): list the windows and monitors, place a
+  window on a spot of a monitor, focus, maximize, minimize or close it.
+- [`nero-mcp`](mcp/README.md) puts that API in front of an AI client as an MCP
+  server (stdio, no network port; closing windows only with `--allow-close`).
+  Build it from source: `cd mcp && cargo build --release --locked`.
+
+[Release notes 0.2.28](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.28)
+
+### In 0.2.27
 
 **Every drag stops once at a screen's top edge, and the top no longer lags** (#165 #166, PR #167).
 
