@@ -13,10 +13,15 @@ const assert = (c, m) => { if (!c) { printerr(`FAIL: ${m}`); System.exit(1); } }
     assert(!r.ok, 'a failing command is not ok');
     r = await run(['/nonexistent/nero-notes', 'status']);
     assert(!r.ok && r.out.length > 0, 'a missing program is not ok and says why');
-    writeSettings(0.55);
+    // a stand-in for the gsettings object
+    const keys = {opacity: 0.55, board: true, 'board-monitor': 'DP-3', 'board-workspace': 4};
+    const get = k => keys[k];
+    writeSettings({get_double: get, get_boolean: get, get_string: get, get_uint: get});
     const path = GLib.build_filenamev([GLib.get_user_config_dir(), 'nero-notes', 'settings.json']);
     const [, bytes] = GLib.file_get_contents(path);
-    assert(JSON.parse(new TextDecoder().decode(bytes)).opacity === 0.55, 'opacity written');
+    const json = JSON.parse(new TextDecoder().decode(bytes));
+    assert(json.opacity === 0.55, 'opacity written');
+    assert(json.board === true && json.board_monitor === 'DP-3' && json.board_workspace === 4, 'board keys written');
     assert(readOpacity() === 0.55, 'opacity read back');
     // as a note writes it on Alt + wheel; a half-written file reads as nothing
     GLib.file_set_contents(path, '{"opacity":0.35}\n');

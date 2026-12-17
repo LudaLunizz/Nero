@@ -20,8 +20,10 @@ pub fn window_id(frame: &eframe::Frame) -> Option<u32> {
 /// Set the window type and states as properties on a window that is not shown yet.
 /// The window manager reads them when the window is mapped; messages sent before that
 /// are ignored (GNOME/Mutter does).
+/// `utility`: a note (no taskbar, no window list); else a normal window (the board).
 pub fn prepare_unmapped(
     win: u32,
+    utility: bool,
     above: bool,
     all_workspaces: bool,
     workspace: Option<u32>,
@@ -31,12 +33,16 @@ pub fn prepare_unmapped(
         Ok(conn.intern_atom(false, name)?.reply()?.atom)
     };
     let wtype = atom(b"_NET_WM_WINDOW_TYPE")?;
-    let utility = atom(b"_NET_WM_WINDOW_TYPE_UTILITY")?;
-    conn.change_property32(PropMode::REPLACE, win, wtype, AtomEnum::ATOM, &[utility])?;
-    let mut states = vec![
-        atom(b"_NET_WM_STATE_SKIP_TASKBAR")?,
-        atom(b"_NET_WM_STATE_SKIP_PAGER")?,
-    ];
+    let mut states = Vec::new();
+    if utility {
+        let utility = atom(b"_NET_WM_WINDOW_TYPE_UTILITY")?;
+        conn.change_property32(PropMode::REPLACE, win, wtype, AtomEnum::ATOM, &[utility])?;
+        states.push(atom(b"_NET_WM_STATE_SKIP_TASKBAR")?);
+        states.push(atom(b"_NET_WM_STATE_SKIP_PAGER")?);
+    } else {
+        let normal = atom(b"_NET_WM_WINDOW_TYPE_NORMAL")?;
+        conn.change_property32(PropMode::REPLACE, win, wtype, AtomEnum::ATOM, &[normal])?;
+    }
     if above {
         states.push(atom(b"_NET_WM_STATE_ABOVE")?);
     }
@@ -246,6 +252,27 @@ pub fn monitors_points() -> Option<Vec<[f32; 4]>> {
         .collect();
     mons.sort_by_key(|(primary, _)| !primary);
     (!mons.is_empty()).then(|| mons.into_iter().map(|(_, m)| m).collect())
+}
+
+/// The monitor with this connector name (DP-3), as in [`monitors_points`]; an empty
+/// or unknown name: None.
+pub fn monitor_named(name: &str) -> Option<[f32; 4]> {
+    use x11rb::protocol::randr::ConnectionExt as _;
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots[screen].root;
+    let r = conn.randr_get_monitors(root, true).ok()?.reply().ok()?;
+    let k = scale_factor() as f32;
+    r.monitors.iter().find_map(|m| {
+        let n = conn.get_atom_name(m.name).ok()?.reply().ok()?.name;
+        (!name.is_empty() && n == name.as_bytes()).then(|| {
+            [
+                m.x as f32 / k,
+                m.y as f32 / k,
+                m.width as f32 / k,
+                m.height as f32 / k,
+            ]
+        })
+    })
 }
 
 /// The mouse pointer, in the same logical units as [`desktop_points`]: where a note

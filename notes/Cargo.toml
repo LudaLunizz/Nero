@@ -33,6 +33,10 @@ chacha20poly1305 = "0.10"
 getrandom = "0.3"
 zeroize = { version = "1.9.2", features = ["derive"] }
 oo7 = "0.7"
+# pictures on the board (png is in already through the clipboard)
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+# click-to-paste on the board reads the clipboard itself (already in through eframe's clipboard)
+arboard = { version = "3.6", default-features = false, features = ["image-data"] }
 tokio = { version = "1", features = ["rt", "net", "time"] }
 
 [profile.release]

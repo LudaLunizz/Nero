@@ -208,6 +208,14 @@ export default class NeroNotesExtension extends Extension {
                     this._writeSettings();
             },
             'changed::monitor', () => this._place(),
+            // the board follows the file: closes when off, moves to another screen
+            'changed::board-monitor', () => this._writeSettings(),
+            'changed::board-workspace', () => this._writeSettings(),
+            'changed::board', () => {
+                this._writeSettings();
+                if (this._settings.get_boolean('board'))
+                    notes('board').then(() => this._eye?.refresh());
+            },
             this);
         this._box = null;
         this._boxId = 0;
@@ -242,7 +250,7 @@ export default class NeroNotesExtension extends Extension {
 
     _writeSettings() {
         try {
-            writeSettings(this._settings.get_double('opacity'));
+            writeSettings(this._settings);
         } catch (e) {
             console.warn(`nero-notes: cannot write the notes settings: ${e.message}`);
         }

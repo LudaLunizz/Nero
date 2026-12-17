@@ -431,11 +431,40 @@ pub fn read_note_opacity() -> Option<f32> {
 }
 
 /// Set the note opacity for every note (Alt + wheel on a note), as the extension does.
+/// The other keys (the board's) are kept.
 pub fn write_note_opacity(o: f32) -> io::Result<()> {
-    write_atomic(
-        &settings_file(),
-        format!("{{\"opacity\":{}}}\n", clamp_note_opacity(o)).as_bytes(),
-    )
+    let mut map: serde_json::Map<String, serde_json::Value> = fs::read(settings_file())
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        // lint-allow(result-to-default): no file or a half-written one: only the opacity then
+        .unwrap_or_default();
+    map.insert("opacity".into(), clamp_note_opacity(o).into());
+    let mut bytes = serde_json::to_vec(&map).map_err(io::Error::other)?;
+    bytes.push(b'\n');
+    write_atomic(&settings_file(), &bytes)
+}
+
+/// The board keys of settings.json, written by the extension's settings.
+#[derive(Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct BoardSettings {
+    /// The board is on at all.
+    pub board: bool,
+    /// Connector of its screen (DP-3); empty: the primary one.
+    pub board_monitor: String,
+    /// Its workspace, 1 = the first; 0 = all of them.
+    pub board_workspace: u32,
+}
+
+/// None when the file cannot be read (half written: the caller keeps what it had);
+/// no file is the defaults (board off).
+pub fn read_board_settings() -> Option<BoardSettings> {
+    match fs::read(settings_file()) {
+        Ok(b) => serde_json::from_slice(&b).ok(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Some(BoardSettings::default()),
+        // lint-allow(swallowed-error): quiet by design, as read_note_opacity
+        Err(_) => None,
+    }
 }
 
 /// `{"opacity": x}`; other keys are ignored, no `opacity` key is fully opaque.

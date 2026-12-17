@@ -42,6 +42,25 @@ export default class NeroNotesPrefs extends ExtensionPreferences {
         opacity.add_suffix(scale);
         look.add(opacity);
 
+        const board = new Adw.PreferencesGroup({
+            title: 'Board',
+            description: 'An endless canvas: paste or drop pictures, links and text on it, zoom with Ctrl + wheel. Shown and hidden with the notes by the eye.',
+        });
+        page.add(board);
+        const boardOn = new Adw.SwitchRow({title: 'Board on'});
+        settings.bind('board', boardOn, 'active', Gio.SettingsBindFlags.DEFAULT);
+        board.add(boardOn);
+        const boardScreen = new Adw.EntryRow({title: 'Screen of the board (connector, e.g. DP-3; empty = main screen)'});
+        settings.bind('board-monitor', boardScreen, 'text', Gio.SettingsBindFlags.DEFAULT);
+        board.add(boardScreen);
+        const boardWs = new Adw.SpinRow({
+            title: 'Workspace of the board',
+            subtitle: '1 = the first; 0 = every workspace',
+            adjustment: new Gtk.Adjustment({lower: 0, upper: 36, step_increment: 1}),
+        });
+        settings.bind('board-workspace', boardWs, 'value', Gio.SettingsBindFlags.DEFAULT);
+        board.add(boardWs);
+
         const shown = new Adw.PreferencesGroup({title: 'Notes'});
         page.add(shown);
         shown.add(buttonRow('Visible', 'Show brings back every note, hidden ones too.', [

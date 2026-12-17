@@ -17,5 +17,21 @@
       <summary>Note opacity</summary>
       <description>How solid the note paper is (the text stays solid). Written to ~/.config/nero-notes/settings.json, which the open notes follow.</description>
     </key>
+    <key name="board" type="b">
+      <default>false</default>
+      <summary>Board</summary>
+      <description>An endless canvas window for pictures, links and text, shown and hidden with the notes.</description>
+    </key>
+    <key name="board-monitor" type="s">
+      <default>''</default>
+      <summary>Screen of the board</summary>
+      <description>Connector name (e.g. DP-3) of the screen the board opens on. Empty: the main screen.</description>
+    </key>
+    <key name="board-workspace" type="u">
+      <range min="0" max="36"/>
+      <default>0</default>
+      <summary>Workspace of the board</summary>
+      <description>1 = the first workspace; 0 = on every workspace.</description>
+    </key>
   </schema>
 </schemalist>

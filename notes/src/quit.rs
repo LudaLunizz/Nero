@@ -193,7 +193,7 @@ fn handles_stop(pid: &str) -> bool {
         .skip(1)
         .filter(|a| !a.is_empty())
         .collect();
-    matches!(command_word(&args), Some(b"note"))
+    matches!(command_word(&args), Some(b"note" | b"board-window"))
 }
 
 /// The first word that is not a flag, as `main` reads it: the value after `--at` is

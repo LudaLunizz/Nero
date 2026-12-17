@@ -480,6 +480,17 @@ With Dash to Panel the eye sits in the panel's center box, on the screen you pic
 lays out only its own elements, so for *clock | eye | system menu* put the center
 box between the date menu and the system menu in its *Position* settings.
 
+**The board** (off until you switch it on in *Settings*): one window with an endless
+canvas for pictures, links and text. Click an empty spot to paste what is on the
+clipboard right there (a second click with the same clipboard adds nothing), or press
+Ctrl+V or drop a file to put it on the board
+(a picture becomes a picture, an address a link, anything else a text card);
+double-click the background for a new text card. Drag the background to pan,
+Ctrl + wheel to zoom, drag a card by its bar, resize it at its corner. The eye shows
+and hides it with the notes. *Settings* picks its screen (connector, e.g. `DP-3`) and
+workspace; it opens maximized there, and you can still move it by its top bar. Saved
+and encrypted like the notes (`board.json`, pictures in `board/`).
+
 ```sh
 nero-notes/install.sh             # nero-notes, its user service, the eye extension
 nero-notes import-planner         # once: take over the notes of Planner 0.21 and older

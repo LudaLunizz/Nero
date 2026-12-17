@@ -198,7 +198,7 @@ pub fn wait_for_key() {
 }
 
 /// The note's lock; `wait`: how long a lock held elsewhere is tried again.
-fn lock_note(path: &Path, wait: Duration) -> Option<File> {
+pub(crate) fn lock_note(path: &Path, wait: Duration) -> Option<File> {
     let f = File::options()
         .create(true)
         .truncate(false)
@@ -246,6 +246,12 @@ pub fn open_all(all: bool) -> usize {
             n += 1;
         }
     }
+    if !crate::quit::requested()
+        && crate::board::wanted(all)
+        && spawn_self(&["board-window"]).is_ok()
+    {
+        n += 1;
+    }
     n
 }
 
@@ -253,7 +259,7 @@ fn hide_marker() -> std::path::PathBuf {
     store::notes_dir().join(HIDE_MARKER)
 }
 
-fn hide_marker_time() -> Option<std::time::SystemTime> {
+pub(crate) fn hide_marker_time() -> Option<std::time::SystemTime> {
     std::fs::metadata(hide_marker())
         .and_then(|m| m.modified())
         // lint-allow(swallowed-error): no marker yet is the normal case, and this runs every frame
@@ -261,7 +267,7 @@ fn hide_marker_time() -> Option<std::time::SystemTime> {
 }
 
 /// A note's lock file goes with the note; one that is gone already is fine.
-fn remove_lock(path: &Path) {
+pub(crate) fn remove_lock(path: &Path) {
     if let Err(e) = std::fs::remove_file(path)
         && e.kind() != std::io::ErrorKind::NotFound
     {
@@ -307,7 +313,7 @@ fn shell_alt_on_note() -> bool {
 }
 
 const FADE: Duration = Duration::from_millis(200);
-const HIDE_MARKER: &str = "hide-all";
+pub(crate) const HIDE_MARKER: &str = "hide-all";
 
 /// "Hide notes": touch the marker every open note watches (each hides itself within
 /// a second or two, saved first). Returns how many notes were open.
@@ -328,11 +334,12 @@ pub fn open_count() -> usize {
         .iter()
         .filter(|id| is_open(&dir.join(format!("{id}.lock"))))
         .count()
+        + usize::from(is_open(&crate::board::lock_path()))
 }
 
 /// Whether a note window holds this lock now. The file is not created; the test lock is
 /// let go at once (the note's own process waits 1.5 s for it anyway).
-fn is_open(lock: &Path) -> bool {
+pub(crate) fn is_open(lock: &Path) -> bool {
     File::options()
         .write(true)
         .open(lock)
@@ -344,7 +351,7 @@ pub fn spawn_self(args: &[&str]) -> std::io::Result<()> {
     store::spawn_reaped(&mut self_cmd(args)?)
 }
 
-fn self_cmd(args: &[&str]) -> std::io::Result<Command> {
+pub(crate) fn self_cmd(args: &[&str]) -> std::io::Result<Command> {
     // not `current_exe`: after a new install it ends in " (deleted)" and cannot be started
     let exe = crate::quit::exe_of("self")
         .filter(|p| p.exists())
@@ -781,6 +788,7 @@ impl NoteApp {
                 if let Some(win) = self.xid
                     && let Err(e) = x11::prepare_unmapped(
                         win,
+                        /* utility = */ true,
                         self.note.on_top,
                         self.note.all_workspaces,
                         self.note.workspace,
@@ -917,6 +925,7 @@ impl eframe::App for NoteApp {
             self.xid = Some(win);
             match x11::prepare_unmapped(
                 win,
+                /* utility = */ true,
                 self.note.on_top,
                 self.note.all_workspaces,
                 self.note.workspace,
