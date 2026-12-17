@@ -1,0 +1,20 @@
+[package]
+name = "nero-mcp"
+version = "0.2.27"
+edition = "2024"
+license = "MIT"
+description = "MCP server (stdio) for Nero's window API: lets an AI client list, place, focus and close GNOME windows through nero-layout's D-Bus interface"
+publish = false
+
+[dependencies]
+rmcp = { version = "3.15", features = ["server", "macros", "transport-io"] }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt", "io-std"] }
+zbus = { version = "6.6", default-features = false, features = ["tokio", "proxy"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
