@@ -496,11 +496,12 @@ is saved while you type and encrypted on disk with a key in your GNOME keyring.
 Hold Alt and turn the mouse wheel over a note to make every note more or less
 see-through (the same setting as the opacity slider; the notes follow it at once).
 
-An **eye** in the top bar, next to the clock: click it to show every note or hide
-them all; it opens only once a note is really on screen (not on the click itself),
-shuts when the last one has gone, stays as it is when there is nothing to show, and
-is dimmed while the service is stopped; hover it and it says *Notes by Nero*. Right-click it for *Show*, *Hide*, *New note*, *Start / Stop / Restart the
-notes service* and *Settings*. The notes run as the `nero-notes.service` user
+An **eye** in the top bar, next to the clock: click it to show every note and the
+board, or hide them all; it opens only once a note or the board is really open (not
+on the click itself), is crossed out once neither is, stays as it is when there is
+nothing to show, and is dimmed while the service is stopped; hover it and it says
+*Notes by Nero*. Right-click it for a *Notes* and a *Board* switch (show or hide just
+that one), *New note*, *Start / Stop / Restart the notes service* and *Settings*. The notes run as the `nero-notes.service` user
 service, so they come back after every login.
 
 With Dash to Panel the eye sits in the panel's center box, on the screen you pick in
@@ -516,7 +517,9 @@ Ctrl+V or drop a file to put it on the board
 double-click the background for a new text card. Drag the background to pan,
 Ctrl + wheel to zoom, drag a card by its bar, resize it at its corner. The eye shows
 and hides it with the notes. *Settings* picks its screen (connector, e.g. `DP-3`) and
-workspace; it opens maximized there, and you can still move it by its top bar. Saved
+workspace (0 = the last one; with Nero Workspaces the last one of that screen); it
+opens maximized there, keeps out of the taskbar, and you can still move it by its top
+bar. Saved
 and encrypted like the notes (`board.json`, pictures in `board/`).
 
 *Topics*: the list at the top left keeps named boards apart (*+ New topic…*), each in

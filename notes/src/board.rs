@@ -3,8 +3,9 @@
 //! drop anything on it. Its own process (`nero-notes board-window`), saved like the
 //! notes: `board.json` and `board/<id>.png` in the data folder, encrypted.
 //!
-//! It shows and hides with the notes (the eye), and opens on the screen and workspace
-//! of the settings (`board`, `board_monitor`, `board_workspace` in settings.json).
+//! It shows and hides with the notes (the eye; also on its own from the eye's menu), and
+//! opens on the screen and workspace of the settings (`board`, `board_monitor`,
+//! `board_workspace` in settings.json). It is not in the taskbar.
 //!
 //! Topics: besides the main board, named boards in `topics/<folder>/` (same files).
 //! Every item has a date (see `dated`); Sort lays a board out by date, Finish writes
@@ -13,7 +14,7 @@
 #![forbid(unsafe_code)]
 
 use crate::notes::{
-    HIDE_MARKER, hide_marker_time, icon, is_open, lock_note, remove_lock, self_cmd,
+    BOARD_HIDE_MARKER, icon, is_open, lock_note, marker_time, remove_lock, self_cmd,
 };
 use crate::{dated, store, theme, x11};
 use eframe::egui::{
@@ -246,6 +247,8 @@ fn new_id() -> String {
 }
 
 pub fn run_board() -> eframe::Result {
+    // a Hide from now on counts, also one while the board still starts
+    let hide_seen = marker_time(BOARD_HIDE_MARKER);
     // the notes folder too: the hide marker is watched there
     if let Err(e) = std::fs::create_dir_all(store::notes_dir()) {
         eprintln!(
@@ -286,7 +289,7 @@ pub fn run_board() -> eframe::Result {
     }
     let size = board.size.unwrap_or([1000.0, 700.0]);
     let mut vp = egui::ViewportBuilder::default()
-        .with_title("Nero board")
+        .with_title("Nero board") // the eye tells the board from the notes by it
         .with_app_id("nero-notes")
         .with_decorations(false)
         .with_inner_size(Vec2::from(size))
@@ -306,12 +309,12 @@ pub fn run_board() -> eframe::Result {
         Box::new(move |cc| {
             cc.egui_ctx.set_visuals(egui::Visuals::dark());
             crate::quit::install(&cc.egui_ctx);
-            crate::quit::watch_file(&cc.egui_ctx, &store::notes_dir(), HIDE_MARKER);
+            crate::quit::watch_file(&cc.egui_ctx, &store::notes_dir(), BOARD_HIDE_MARKER);
             let sf = store::settings_file();
             if let Some(dir) = sf.parent() {
                 crate::quit::watch_file(&cc.egui_ctx, dir, "settings.json");
             }
-            Ok(Box::new(BoardApp::new(board, lock, settings)))
+            Ok(Box::new(BoardApp::new(board, lock, settings, hide_seen)))
         }),
     )
 }
@@ -545,7 +548,12 @@ fn settings_time() -> Option<std::time::SystemTime> {
 }
 
 impl BoardApp {
-    fn new(board: Board, lock: File, settings: store::BoardSettings) -> Self {
+    fn new(
+        board: Board,
+        lock: File,
+        settings: store::BoardSettings,
+        hide_seen: Option<std::time::SystemTime>,
+    ) -> Self {
         // back on the topic that was open, if it is still there
         let topic = board
             .topic
@@ -560,7 +568,7 @@ impl BoardApp {
             frames: 0,
             shown: false,
             textures: HashMap::new(),
-            hide_seen: hide_marker_time(),
+            hide_seen,
             settings,
             settings_seen: settings_time(),
             info: None,
@@ -772,9 +780,9 @@ impl BoardApp {
         }
     }
 
-    /// The eye hid everything, or the settings changed (off, another screen).
+    /// The eye hid the board, or the settings changed (off, another screen).
     fn follow_outside(&mut self, ctx: &egui::Context) {
-        let now = hide_marker_time();
+        let now = marker_time(BOARD_HIDE_MARKER);
         if now != self.hide_seen {
             self.hide_seen = now;
             if now.is_some() {
@@ -1523,13 +1531,22 @@ impl eframe::App for BoardApp {
         }
         self.shown = true;
         if let Some(win) = x11::window_id(frame) {
-            let ws = self.settings.board_workspace;
+            // 0: the last workspace. With Nero Workspaces that is the last one of the
+            // board's screen too: real workspace 0 is the one on screen, real n + 1 holds
+            // each screen's workspace n.
+            let ws = match self.settings.board_workspace {
+                0 => x11::desktop_count().map(|n| n.saturating_sub(1)),
+                n => Some(n - 1),
+            };
             if let Err(e) = x11::prepare_unmapped(
                 win,
                 /* utility = */ false,
                 /* above = */ false,
-                ws == 0,
-                ws.checked_sub(1),
+                // from the start: a maximize sent once it was up took extra frames, which
+                // on another workspace Xwayland holds about a second each
+                self.board.maximized,
+                /* all_workspaces = */ false,
+                ws,
             ) {
                 eprintln!("nero-notes: window setup failed: {e}");
             }
@@ -1543,19 +1560,20 @@ impl eframe::App for BoardApp {
         }
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.frames += 1;
         let ctx = ui.ctx().clone();
         if self.closing {
             return;
         }
         self.follow_outside(&ctx);
-        // maximized once it is up (a state set before it shows is replaced in `logic`)
-        if matches!(self.frames, 4 | 20) && self.board.maximized {
-            ctx.send_viewport_cmd(ViewportCommand::Maximized(true));
-        }
-        if self.frames < 25 {
-            ctx.request_repaint_after(Duration::from_millis(50));
+        // on another workspace Xwayland lets it paint about once a second, and a close
+        // takes two painted passes (seconds); saved, so it ends here
+        if self.closing
+            && !self.dirty()
+            && x11::window_id(frame).and_then(x11::iconic) == Some(true)
+        {
+            std::process::exit(0);
         }
         self.track_window(&ctx);
         self.take_input(&ctx);

@@ -55,7 +55,7 @@ export default class NeroNotesPrefs extends ExtensionPreferences {
         board.add(boardScreen);
         const boardWs = new Adw.SpinRow({
             title: 'Workspace of the board',
-            subtitle: '1 = the first; 0 = every workspace',
+            subtitle: '1 = the first; 0 = the last one',
             adjustment: new Gtk.Adjustment({lower: 0, upper: 36, step_increment: 1}),
         });
         settings.bind('board-workspace', boardWs, 'value', Gio.SettingsBindFlags.DEFAULT);

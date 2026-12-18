@@ -17,8 +17,10 @@ nero-notes - sticky notes
 USAGE:
     nero-notes serve            open the saved notes and stay until stopped (systemd);
                                 on SIGTERM/SIGINT every note saves and closes
-    nero-notes show             open every note, hidden ones too
-    nero-notes hide             hide every open note (kept, shown again by `show`)
+    nero-notes show [notes|board]   open every note and the board, hidden ones too
+                                (only the notes, or only the board)
+    nero-notes hide [notes|board]   hide every open note and the board (kept, shown
+                                again by `show`)
     nero-notes new [--at X,Y]   a new empty note (at X,Y, else at the pointer)
     nero-notes board            open the board (an endless canvas for pictures, links, text);
                                 on when \"board\": true in settings.json
@@ -123,24 +125,38 @@ fn main() {
         },
         None => None,
     };
+    // `show notes`, `hide board`: only those; nothing after it: both
+    let part = || match positional.get(1).copied() {
+        None => (true, true),
+        Some("notes") => (true, false),
+        Some("board") => (false, true),
+        Some(w) => {
+            eprintln!("nero-notes: show and hide take notes or board, not {w:?}\n\n{HELP}");
+            std::process::exit(2);
+        }
+    };
     let result = match cmd {
         Some("serve") => {
             serve();
             Ok(())
         }
         Some("show") => {
+            let (n, b) = part();
             notes::wait_for_key();
-            let n = notes::open_all(/* all = */ true);
+            let n = notes::open_all(/* all = */ true, n, b);
             println!("nero-notes: opened {n} note(s)");
             Ok(())
         }
-        Some("hide") => match notes::hide_all() {
-            Ok(n) => {
-                println!("nero-notes: hid {n} note(s)");
-                Ok(())
+        Some("hide") => {
+            let (n, b) = part();
+            match notes::hide_all(n, b) {
+                Ok(n) => {
+                    println!("nero-notes: hid {n} note(s)");
+                    Ok(())
+                }
+                Err(e) => fail(&format!("cannot hide the notes: {e}")),
             }
-            Err(e) => fail(&format!("cannot hide the notes: {e}")),
-        },
+        }
         Some("new") => {
             // the eye passes the pointer: XWayland only knows where it was over an X window
             let xy = at.map(|[x, y]| format!("{x},{y}"));
@@ -258,7 +274,7 @@ fn serve() {
     if n > 0 {
         eprintln!("nero-notes: removed {n} temp file(s) of saves that were cut off");
     }
-    let n = notes::open_all(/* all = */ false);
+    let n = notes::open_all(/* all = */ false, true, true);
     println!("nero-notes: opened {n} note(s)");
     while !quit::requested() {
         std::thread::sleep(std::time::Duration::from_millis(250));

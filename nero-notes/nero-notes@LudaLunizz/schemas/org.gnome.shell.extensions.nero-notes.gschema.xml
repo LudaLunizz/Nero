@@ -31,7 +31,7 @@
       <range min="0" max="36"/>
       <default>0</default>
       <summary>Workspace of the board</summary>
-      <description>1 = the first workspace; 0 = on every workspace.</description>
+      <description>1 = the first workspace; 0 = the last one (with Nero Workspaces: the last one of its screen).</description>
     </key>
   </schema>
 </schemalist>
