@@ -75,6 +75,8 @@ pub(crate) fn keep_on_screen(pos: [f32; 2], size: [f32; 2]) -> [f32; 2] {
 }
 
 pub fn run_note(id: Option<String>, at: Option<[f32; 2]>) -> eframe::Result {
+    // a Hide from now on counts, also one while this note still starts (keyring, window)
+    let hide_seen = marker_time(HIDE_MARKER);
     let explicit = id.is_some();
     let id = match id {
         Some(id) if store::valid_note_id(&id) => id,
@@ -164,7 +166,7 @@ pub fn run_note(id: Option<String>, at: Option<[f32; 2]>) -> eframe::Result {
                 }
                 crate::quit::watch_file(&cc.egui_ctx, dir, "settings.json");
             }
-            let mut app = NoteApp::new(note, lock);
+            let mut app = NoteApp::new(note, lock, hide_seen);
             app.focus_text = !explicit;
             Ok(Box::new(app))
         }),
@@ -225,10 +227,17 @@ pub(crate) fn lock_note(path: &Path, wait: Duration) -> Option<File> {
     }
 }
 
-/// Open every saved note in its own process. `all` also opens hidden notes.
-pub fn open_all(all: bool) -> usize {
+/// Open every saved note in its own process, and the board. `all` also opens hidden
+/// ones; `notes` / `board`: which of the two.
+pub fn open_all(all: bool, notes: bool, board: bool) -> usize {
     let mut n = 0;
-    for note in store::list_notes() {
+    // not read at all for the board alone
+    let list = if notes {
+        store::list_notes()
+    } else {
+        Vec::new()
+    };
+    for note in list {
         // a stop meanwhile: no more launches (it may have looked before these)
         if crate::quit::requested() {
             break;
@@ -246,7 +255,8 @@ pub fn open_all(all: bool) -> usize {
             n += 1;
         }
     }
-    if !crate::quit::requested()
+    if board
+        && !crate::quit::requested()
         && crate::board::wanted(all)
         && spawn_self(&["board-window"]).is_ok()
     {
@@ -255,12 +265,9 @@ pub fn open_all(all: bool) -> usize {
     n
 }
 
-fn hide_marker() -> std::path::PathBuf {
-    store::notes_dir().join(HIDE_MARKER)
-}
-
-pub(crate) fn hide_marker_time() -> Option<std::time::SystemTime> {
-    std::fs::metadata(hide_marker())
+/// When a hide marker (`HIDE_MARKER`, `BOARD_HIDE_MARKER`) was last written.
+pub(crate) fn marker_time(name: &str) -> Option<std::time::SystemTime> {
+    std::fs::metadata(store::notes_dir().join(name))
         .and_then(|m| m.modified())
         // lint-allow(swallowed-error): no marker yet is the normal case, and this runs every frame
         .ok()
@@ -313,28 +320,39 @@ fn shell_alt_on_note() -> bool {
 }
 
 const FADE: Duration = Duration::from_millis(200);
+/// Watched by every note (the name is older than the board's own marker).
 pub(crate) const HIDE_MARKER: &str = "hide-all";
+/// Watched by the board.
+pub(crate) const BOARD_HIDE_MARKER: &str = "hide-board";
 
-/// "Hide notes": touch the marker every open note watches (each hides itself within
-/// a second or two, saved first). Returns how many notes were open.
-pub fn hide_all() -> std::io::Result<usize> {
-    let open = open_count();
+/// "Hide": touch the marker every open note (`notes`) or the board (`board`) watches;
+/// each hides itself at once, saved first. Returns how many of them were open.
+pub fn hide_all(notes: bool, board: bool) -> std::io::Result<usize> {
+    let open = usize::from(notes) * open_notes()
+        + usize::from(board && is_open(&crate::board::lock_path()));
     std::fs::create_dir_all(store::notes_dir())?;
     // new content every time, so the time stamp surely moves
     let stamp = format!("{:?}", std::time::SystemTime::now());
-    std::fs::write(hide_marker(), stamp)?;
+    for (on, name) in [(notes, HIDE_MARKER), (board, BOARD_HIDE_MARKER)] {
+        if on {
+            std::fs::write(store::notes_dir().join(name), &stamp)?;
+        }
+    }
     Ok(open)
 }
 
-/// How many notes are open now (their window holds the lock). Reads no note, so it
-/// needs no key: cheap enough to poll.
+/// How many notes are open now, the board counted as one (their window holds the
+/// lock). Reads no note, so it needs no key: cheap enough to poll.
 pub fn open_count() -> usize {
+    open_notes() + usize::from(is_open(&crate::board::lock_path()))
+}
+
+fn open_notes() -> usize {
     let dir = store::notes_dir();
     store::note_ids_in(&dir)
         .iter()
         .filter(|id| is_open(&dir.join(format!("{id}.lock"))))
         .count()
-        + usize::from(is_open(&crate::board::lock_path()))
 }
 
 /// Whether a note window holds this lock now. The file is not created; the test lock is
@@ -420,7 +438,7 @@ struct NoteApp {
 }
 
 impl NoteApp {
-    fn new(note: Note, lock: File) -> Self {
+    fn new(note: Note, lock: File, hide_seen: Option<std::time::SystemTime>) -> Self {
         // the settings file's time first, then its opacity: a save in between is then
         // seen at the first check (it only took a baseline there)
         let settings_time = std::fs::metadata(store::settings_file())
@@ -450,7 +468,7 @@ impl NoteApp {
             workspace_checked: None,
             group_move: None,
             reopening: None,
-            hide_seen: hide_marker_time(),
+            hide_seen,
             fade: Some((false, Instant::now())),
         }
     }
@@ -490,11 +508,18 @@ impl NoteApp {
     /// `nero-notes hide` (the eye in the top bar) touched the marker since we last looked: hide.
     /// A stat per frame; `quit::watch_file` wakes every note at the same moment.
     fn follow_hide_all(&mut self, ctx: &egui::Context) {
-        let now = hide_marker_time();
+        let now = marker_time(HIDE_MARKER);
         if now != self.hide_seen {
             self.hide_seen = now;
             if now.is_some() && self.lock.is_some() {
                 self.hide(ctx);
+                // on another workspace Xwayland lets it paint about once a second, so the
+                // fade and close took seconds; nobody sees it, and it is saved: end here
+                if matches!(self.fade, Some((true, _)))
+                    && self.xid.and_then(x11::iconic) == Some(true)
+                {
+                    std::process::exit(0);
+                }
             }
         }
     }
@@ -790,6 +815,7 @@ impl NoteApp {
                         win,
                         /* utility = */ true,
                         self.note.on_top,
+                        /* maximized = */ false,
                         self.note.all_workspaces,
                         self.note.workspace,
                     )
@@ -927,6 +953,7 @@ impl eframe::App for NoteApp {
                 win,
                 /* utility = */ true,
                 self.note.on_top,
+                /* maximized = */ false,
                 self.note.all_workspaces,
                 self.note.workspace,
             ) {

@@ -452,7 +452,7 @@ pub struct BoardSettings {
     pub board: bool,
     /// Connector of its screen (DP-3); empty: the primary one.
     pub board_monitor: String,
-    /// Its workspace, 1 = the first; 0 = all of them.
+    /// Its workspace, 1 = the first; 0 = the last one.
     pub board_workspace: u32,
     /// Header labels whose line dates a pasted text (`Date`, `Verzonden`); empty:
     /// `dated::DEFAULT_HEADERS`.

@@ -1,9 +1,9 @@
-// Nero Notes: an eye in the top bar for the nero-notes sticky notes.
-//   click        show every note (hidden ones too) or hide them all
-//   right-click  menu: show, hide, new note, start / stop / restart the
-//                nero-notes service, settings
-// The eye is open while notes are on screen, shut while none are, and dimmed
-// while the service is not running.
+// Nero Notes: an eye in the top bar for the nero-notes sticky notes and the board.
+//   click        show every note and the board (hidden ones too), or hide them all
+//   right-click  menu: a switch for the notes and one for the board, new note,
+//                start / stop / restart the nero-notes service, settings
+// The eye is open while a note or the board is open, shut while neither is, and
+// dimmed while the service is not running.
 // Alt + wheel on a note changes every note's opacity; the note asks here whether Alt
 // is held (a note without the keyboard is not told), and its change comes back into
 // the opacity setting.
@@ -24,6 +24,8 @@ const BUS_IFACE = `<node><interface name="io.github.LudaLunizz.NeroNotes">
 </interface></node>`;
 
 const POLL_SECONDS = 5;
+// the board's window title (board.rs): how the board is told from the notes
+const BOARD_TITLE = 'Nero board';
 
 const Eye = GObject.registerClass(
 class NeroNotesEye extends PanelMenu.Button {
@@ -80,6 +82,8 @@ class NeroNotesEye extends PanelMenu.Button {
         this.connect('notify::hover', () => this._showTip(this.hover && !this._menu.isOpen));
         this._menu.connect('open-state-changed', () => this._showTip(false));
         this.connect('destroy', () => {
+            if (this._recountId)
+                GLib.source_remove(this._recountId);
             this._menu.destroy();
             this._tip.destroy();
         });
@@ -108,24 +112,45 @@ class NeroNotesEye extends PanelMenu.Button {
         this.opacity = s.running ? 255 : 120;
     }
 
-    // The eye follows the note windows themselves (notes and board): open only while one
-    // is mapped, shut once the last is gone. Not the lock files: a hiding note holds its
-    // lock while it fades, a starting one has none yet.
+    // The eye follows the note windows themselves (notes and board): open while one is
+    // there and not minimized, shut once the last is gone. Not the lock files (a hiding
+    // note holds its lock while it fades, a starting one has none yet), and not the
+    // window manager's map / destroy: those are animations, which a window on another
+    // workspace (the board) never gets, so the eye stayed open with nothing open.
     _watchWindows() {
-        const count = () => this._countWindows(null);
-        global.window_manager.connectObject(
-            'map', count, 'minimize', count, 'unminimize', count,
-            // still listed while it goes
-            'destroy', (_wm, actor) => this._countWindows(actor), this);
-        this._countWindows(null);
+        const hook = w => {
+            if (w.get_wm_class() !== 'nero-notes')
+                return;
+            w.connectObject(
+                'notify::minimized', () => this._recount(),
+                'unmanaged', () => {
+                    w.disconnectObject(this);
+                    this._recount();
+                }, this);
+            this._recount();
+        };
+        global.display.connectObject('window-created', (_d, w) => hook(w), this);
+        global.display.list_all_windows().forEach(hook);
+        this._countWindows();
     }
 
-    _countWindows(gone) {
-        const open = global.get_window_actors().filter(a => a !== gone &&
-            a.meta_window?.get_wm_class() === 'nero-notes' && !a.meta_window.minimized).length;
-        if (open !== this._open)
+    // once the event is over: a window that is going is still listed while it goes
+    _recount() {
+        this._recountId ||= GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            this._recountId = 0;
+            this._countWindows();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _countWindows() {
+        const wins = global.display.list_all_windows().filter(w =>
+            w.get_wm_class() === 'nero-notes' && !w.minimized);
+        if (wins.length !== this._open)
             this._busy = false;
-        this._open = open;
+        this._open = wins.length;
+        this._board = wins.filter(w => w.get_title() === BOARD_TITLE).length;
+        this._notes = this._open - this._board;
         this._icon.icon_name = this._open > 0 ? 'view-reveal-symbolic' : 'view-conceal-symbolic';
     }
 
@@ -156,17 +181,17 @@ class NeroNotesEye extends PanelMenu.Button {
     // The icon is not touched here: it changes when the windows do. One command at a
     // time, so a second click while the notes are still coming does not start them twice;
     // free again once the windows change or the command ends (`show` ends only when its
-    // notes do: they keep its output pipe).
-    async _showHide(hide) {
+    // notes do: they keep its output pipe). `which`: 'notes' or 'board' only, else both.
+    async _showHide(hide, which) {
         if (this._busy)
             return;
         this._busy = true;
-        const cmd = notes(hide ? 'hide' : 'show');
-        this._do(cmd, hide ? 'Hiding the notes' : 'Showing the notes');
+        const cmd = notes(hide ? 'hide' : 'show', ...which ? [which] : []);
+        this._do(cmd, `${hide ? 'Hiding' : 'Showing'} the ${which ?? 'notes'}`);
         const r = await cmd;
         this._busy = false;
         if (!hide && r.ok && /opened 0 note/.test(r.out))
-            Main.notify('Nero Notes', 'There are no notes to show');
+            Main.notify('Nero Notes', 'There is nothing to show');
     }
 
     _build() {
@@ -177,10 +202,17 @@ class NeroNotesEye extends PanelMenu.Button {
             m.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('nero-notes is not installed'));
         } else {
             m.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(
-                `${this._open} note${this._open === 1 ? '' : 's'} open · service ${s.running ? 'running' : 'stopped'}`));
+                `${this._notes} note${this._notes === 1 ? '' : 's'} open · service ${s.running ? 'running' : 'stopped'}`));
         }
-        m.addAction('Show notes', () => this._showHide(false));
-        m.addAction('Hide notes', () => this._showHide(true));
+        // on = open now; flipping one shows or hides just that one
+        const part = (label, open, which) => {
+            const item = new PopupMenu.PopupSwitchMenuItem(label, open > 0);
+            item.connect('toggled', (_i, on) => this._showHide(!on, which));
+            m.addMenuItem(item);
+        };
+        part('Notes', this._notes, 'notes');
+        if (this._ext._settings.get_boolean('board'))
+            part('Board', this._board, 'board');
         // under the pointer: the notes cannot ask XWayland where it is over the panel
         m.addAction('New note', () => {
             const [x, y] = global.get_pointer();

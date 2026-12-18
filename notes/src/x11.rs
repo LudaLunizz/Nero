@@ -20,11 +20,13 @@ pub fn window_id(frame: &eframe::Frame) -> Option<u32> {
 /// Set the window type and states as properties on a window that is not shown yet.
 /// The window manager reads them when the window is mapped; messages sent before that
 /// are ignored (GNOME/Mutter does).
-/// `utility`: a note (no taskbar, no window list); else a normal window (the board).
+/// `utility`: a note; else a normal window (the board). Neither is in the taskbar or
+/// the window list.
 pub fn prepare_unmapped(
     win: u32,
     utility: bool,
     above: bool,
+    maximized: bool,
     all_workspaces: bool,
     workspace: Option<u32>,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -33,18 +35,22 @@ pub fn prepare_unmapped(
         Ok(conn.intern_atom(false, name)?.reply()?.atom)
     };
     let wtype = atom(b"_NET_WM_WINDOW_TYPE")?;
-    let mut states = Vec::new();
-    if utility {
-        let utility = atom(b"_NET_WM_WINDOW_TYPE_UTILITY")?;
-        conn.change_property32(PropMode::REPLACE, win, wtype, AtomEnum::ATOM, &[utility])?;
-        states.push(atom(b"_NET_WM_STATE_SKIP_TASKBAR")?);
-        states.push(atom(b"_NET_WM_STATE_SKIP_PAGER")?);
+    let kind = atom(if utility {
+        b"_NET_WM_WINDOW_TYPE_UTILITY"
     } else {
-        let normal = atom(b"_NET_WM_WINDOW_TYPE_NORMAL")?;
-        conn.change_property32(PropMode::REPLACE, win, wtype, AtomEnum::ATOM, &[normal])?;
-    }
+        b"_NET_WM_WINDOW_TYPE_NORMAL"
+    })?;
+    conn.change_property32(PropMode::REPLACE, win, wtype, AtomEnum::ATOM, &[kind])?;
+    let mut states = vec![
+        atom(b"_NET_WM_STATE_SKIP_TASKBAR")?,
+        atom(b"_NET_WM_STATE_SKIP_PAGER")?,
+    ];
     if above {
         states.push(atom(b"_NET_WM_STATE_ABOVE")?);
+    }
+    if maximized {
+        states.push(atom(b"_NET_WM_STATE_MAXIMIZED_HORZ")?);
+        states.push(atom(b"_NET_WM_STATE_MAXIMIZED_VERT")?);
     }
     if all_workspaces {
         states.push(atom(b"_NET_WM_STATE_STICKY")?);
@@ -71,6 +77,24 @@ pub fn prepare_unmapped(
 /// `_NET_WM_DESKTOP` of a window on every workspace.
 const ALL_DESKTOPS: u32 = 0xFFFF_FFFF;
 
+/// How many workspaces there are (`_NET_NUMBER_OF_DESKTOPS`).
+pub fn desktop_count() -> Option<u32> {
+    let (conn, screen) = x11rb::connect(None).ok()?;
+    let root = conn.setup().roots[screen].root;
+    let atom = conn
+        .intern_atom(false, b"_NET_NUMBER_OF_DESKTOPS")
+        .ok()?
+        .reply()
+        .ok()?
+        .atom;
+    conn.get_property(false, root, atom, AtomEnum::CARDINAL, 0, 1)
+        .ok()?
+        .reply()
+        .ok()?
+        .value32()?
+        .next()
+}
+
 /// The workspace a window is on, or None (on all of them, or not known).
 pub fn desktop_of(win: u32) -> Option<u32> {
     let (conn, _) = x11rb::connect(None).ok()?;
@@ -88,6 +112,29 @@ pub fn desktop_of(win: u32) -> Option<u32> {
     r.value32()
         .and_then(|mut v| v.next())
         .filter(|&n| n != ALL_DESKTOPS)
+}
+
+/// Whether the window manager keeps the window out of sight (ICCCM `WM_STATE` Iconic):
+/// on a workspace not on screen, or minimized. None before it manages the window, or
+/// when X does not tell.
+pub fn iconic(win: u32) -> Option<bool> {
+    let state = || -> Option<u32> {
+        let (conn, _) = x11rb::connect(None).ok()?;
+        let atom = conn
+            .intern_atom(false, b"WM_STATE")
+            .ok()?
+            .reply()
+            .ok()?
+            .atom;
+        conn.get_property(false, win, atom, atom, 0, 1)
+            .ok()?
+            .reply()
+            .ok()?
+            .value32()?
+            .next()
+    };
+    // 3 = IconicState
+    state().map(|s| s == 3)
 }
 
 /// Marks a note window that is in the note group (Ctrl+click), read by the note that
