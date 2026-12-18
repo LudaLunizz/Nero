@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0230"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0231"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,7 +34,20 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.30
+## What's new in 0.2.31
+
+**The top-edge stop only with Ctrl, and lighter board files** (#178 #179, PR #180).
+
+- A plain window drag crosses a screen's top edge without stopping. Hold Ctrl
+  (also mid-drag) and it stops once on that screen's top row, above the
+  layout; drop it there to fill the screen.
+- Nero Notes encrypts and decrypts files in place: adding a board file needs
+  about two times its size in memory instead of three, opening one about one
+  time instead of two. Stored files keep the same format.
+
+[Release notes 0.2.31](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.31)
+
+### In 0.2.30
 
 **A board in Nero Notes** (#175, PR #176).
 
