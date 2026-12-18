@@ -34,7 +34,18 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.28
+## What's new in 0.2.29
+
+**The notes eye shows the true state at the true time** (#172, PR #173).
+
+- The eye opens only once a note is really on screen and shuts when the last
+  one has gone; it no longer flips on the click and then puts itself right.
+- When there is nothing to show, the eye stays as it is and says so.
+- A quick second click no longer starts the notes twice.
+
+[Release notes 0.2.29](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.29)
+
+### In 0.2.28
 
 **A window API, and an MCP server for it** (#169, PR #170).
 
