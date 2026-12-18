@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0224"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0230"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,7 +34,21 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.29
+## What's new in 0.2.30
+
+**A board in Nero Notes** (#175, PR #176).
+
+- One window with an endless canvas for pictures, links, text and files, saved
+  and encrypted like the notes. Paste with a click or Ctrl+V, drop files,
+  double-click for a text card; drag to pan, Ctrl + wheel to zoom.
+- Topics keep boards apart, every card carries a date, *By date* sorts them and
+  *Finish: PDF* writes a topic out by date.
+- Off by default: switch it on in the notes *Settings*, which also pick its
+  screen and workspace. The eye shows and hides it with the notes.
+
+[Release notes 0.2.30](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.30)
+
+### In 0.2.29
 
 **The notes eye shows the true state at the true time** (#172, PR #173).
 
