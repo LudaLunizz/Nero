@@ -454,6 +454,9 @@ pub struct BoardSettings {
     pub board_monitor: String,
     /// Its workspace, 1 = the first; 0 = all of them.
     pub board_workspace: u32,
+    /// Header labels whose line dates a pasted text (`Date`, `Verzonden`); empty:
+    /// `dated::DEFAULT_HEADERS`.
+    pub date_headers: Vec<String>,
 }
 
 /// None when the file cannot be read (half written: the caller keeps what it had);

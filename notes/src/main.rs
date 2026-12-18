@@ -3,6 +3,7 @@
 
 mod board;
 mod crypt;
+mod dated;
 mod import;
 mod notes;
 mod quit;

@@ -491,6 +491,18 @@ and hides it with the notes. *Settings* picks its screen (connector, e.g. `DP-3`
 workspace; it opens maximized there, and you can still move it by its top bar. Saved
 and encrypted like the notes (`board.json`, pictures in `board/`).
 
+*Topics*: the list at the top left keeps named boards apart (*+ New topic…*), each in
+its own folder (`topics/<name>/`). Files dropped or pasted are copied in (up to
+200 MB; bigger ones become a link). Every card shows the date it was made, which you
+can click to correct: for a text, the date on a header line at its top (`Date:`,
+`Sent:`, `Verzonden:` … as an e-mail has; set your own labels with
+`"date_headers": ["…"]` in settings.json), never a date the text only mentions; for a
+file, its own metadata (photo EXIF, PDF creation date), else its file times; else the
+moment you pasted it. *By date* lays the board out in date order and back to your own
+layout. *Finish: PDF* writes everything by date to `~/Documents/Nero topics/<name>
+<date>/`: an HTML page with the pictures and file copies next to it, and the PDF made
+from it with `mkpdf` when that is installed (otherwise print the HTML to PDF).
+
 ```sh
 nero-notes/install.sh             # nero-notes, its user service, the eye extension
 nero-notes import-planner         # once: take over the notes of Planner 0.21 and older
