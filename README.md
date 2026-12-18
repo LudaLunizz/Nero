@@ -458,8 +458,9 @@ Hold Alt and turn the mouse wheel over a note to make every note more or less
 see-through (the same setting as the opacity slider; the notes follow it at once).
 
 An **eye** in the top bar, next to the clock: click it to show every note or hide
-them all; it is shut while no note is on screen and dimmed while the service is
-stopped; hover it and it says *Notes by Nero*. Right-click it for *Show*, *Hide*, *New note*, *Start / Stop / Restart the
+them all; it opens only once a note is really on screen (not on the click itself),
+shuts when the last one has gone, stays as it is when there is nothing to show, and
+is dimmed while the service is stopped; hover it and it says *Notes by Nero*. Right-click it for *Show*, *Hide*, *New note*, *Start / Stop / Restart the
 notes service* and *Settings*. The notes run as the `nero-notes.service` user
 service, so they come back after every login.
 
