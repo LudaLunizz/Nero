@@ -392,10 +392,11 @@ thought it already did:
   into the first free tile (auto-tiling, can be switched off).
 - **Snap assistant and edges** — drag to the middle of the top band (10 px) for
   any tile of any layout, to a screen edge for the tile there, to the very top
-  to fill the screen (on the main screen: the sides of the top band). Any window
-  dragged across a screen's top edge, down onto it or up off it, stops once on
-  that screen's top row, so the full screen is easy to hit; pull back and push
-  again to go through. Side edges never stop a drag. A maximized window dragged by its title bar gets all of this
+  to fill the screen (on the main screen: the sides of the top band). Hold Ctrl
+  and any window dragged across a screen's top edge, down onto it or up off it,
+  stops once on that screen's top row, above the layout, where dropping it fills
+  the screen; pull back and push again to go through. Without Ctrl a drag never
+  stops. Side edges never stop a drag. A maximized window dragged by its title bar gets all of this
   too, also on another screen. The layout pictures are the same size on every
   screen, upright or turned.
 - **Fluid drag preview** — a rounded shape that morphs to the largest open space
