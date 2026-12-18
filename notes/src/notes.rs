@@ -302,7 +302,7 @@ fn shell_alt_on_note() -> bool {
             "AltOnNote",
             &(),
         );
-        // lint-allow(swallowed-error): no extension or no answer: a plain wheel, the text scrolls
+        // no extension or no answer: a plain wheel, the text scrolls
         let reply = tokio::time::timeout(Duration::from_millis(200), call)
             .await
             .ok()?
@@ -883,7 +883,7 @@ const ON_TOP_RETRIES: [Duration; 4] = [
     Duration::from_millis(5000),
 ];
 
-fn icon(ui: &mut egui::Ui, s: &str, tip: &str) -> egui::Response {
+pub fn icon(ui: &mut egui::Ui, s: &str, tip: &str) -> egui::Response {
     ui.add(
         egui::Button::new(RichText::new(s).size(15.0))
             .frame(false)
