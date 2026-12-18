@@ -83,6 +83,7 @@ class NeroNotesEye extends PanelMenu.Button {
             this._menu.destroy();
             this._tip.destroy();
         });
+        this._watchWindows();
         this.refresh();
     }
 
@@ -104,8 +105,28 @@ class NeroNotesEye extends PanelMenu.Button {
 
     _apply(s) {
         this._state = s;
-        this._icon.icon_name = s.open > 0 ? 'view-reveal-symbolic' : 'view-conceal-symbolic';
         this.opacity = s.running ? 255 : 120;
+    }
+
+    // The eye follows the note windows themselves (notes and board): open only while one
+    // is mapped, shut once the last is gone. Not the lock files: a hiding note holds its
+    // lock while it fades, a starting one has none yet.
+    _watchWindows() {
+        const count = () => this._countWindows(null);
+        global.window_manager.connectObject(
+            'map', count, 'minimize', count, 'unminimize', count,
+            // still listed while it goes
+            'destroy', (_wm, actor) => this._countWindows(actor), this);
+        this._countWindows(null);
+    }
+
+    _countWindows(gone) {
+        const open = global.get_window_actors().filter(a => a !== gone &&
+            a.meta_window?.get_wm_class() === 'nero-notes' && !a.meta_window.minimized).length;
+        if (open !== this._open)
+            this._busy = false;
+        this._open = open;
+        this._icon.icon_name = this._open > 0 ? 'view-reveal-symbolic' : 'view-conceal-symbolic';
     }
 
     async refresh() {
@@ -129,13 +150,23 @@ class NeroNotesEye extends PanelMenu.Button {
     }
 
     _toggle() {
-        this._showHide((this._state?.open ?? 0) > 0);
+        this._showHide(this._open > 0);
     }
 
-    // the icon changes at once; the refreshes after put it right if it did not work
-    _showHide(hide) {
-        this._apply({...this._state ?? {running: true}, open: hide ? 0 : 1});
-        this._do(notes(hide ? 'hide' : 'show'), hide ? 'Hiding the notes' : 'Showing the notes');
+    // The icon is not touched here: it changes when the windows do. One command at a
+    // time, so a second click while the notes are still coming does not start them twice;
+    // free again once the windows change or the command ends (`show` ends only when its
+    // notes do: they keep its output pipe).
+    async _showHide(hide) {
+        if (this._busy)
+            return;
+        this._busy = true;
+        const cmd = notes(hide ? 'hide' : 'show');
+        this._do(cmd, hide ? 'Hiding the notes' : 'Showing the notes');
+        const r = await cmd;
+        this._busy = false;
+        if (!hide && r.ok && /opened 0 note/.test(r.out))
+            Main.notify('Nero Notes', 'There are no notes to show');
     }
 
     _build() {
@@ -146,7 +177,7 @@ class NeroNotesEye extends PanelMenu.Button {
             m.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('nero-notes is not installed'));
         } else {
             m.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(
-                `${s.open} note${s.open === 1 ? '' : 's'} open · service ${s.running ? 'running' : 'stopped'}`));
+                `${this._open} note${this._open === 1 ? '' : 's'} open · service ${s.running ? 'running' : 'stopped'}`));
         }
         m.addAction('Show notes', () => this._showHide(false));
         m.addAction('Hide notes', () => this._showHide(true));
