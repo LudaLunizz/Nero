@@ -154,6 +154,7 @@ pub fn place(w: &PlaceWin, spot: &Spot, monitors: &[Monitor]) -> Result<Vec<Acti
         .enumerate()
         .find(|(_, m)| m.connector.as_deref() == Some(spot.connector.as_str()))
         .ok_or_else(|| format!("no monitor {:?}", spot.connector))?;
+    // lint-allow(flattened-error): the error is the text shown to the JS caller, there is no source to keep
     let index = i64::try_from(index).map_err(|e| e.to_string())?;
     let wa = m.work_area;
     let rect = Rect::new(

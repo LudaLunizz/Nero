@@ -274,7 +274,9 @@ fn serve() {
     if n > 0 {
         eprintln!("nero-notes: removed {n} temp file(s) of saves that were cut off");
     }
-    let n = notes::open_all(/* all = */ false, true, true);
+    let n = notes::open_all(
+        /* all = */ false, /* notes = */ true, /* board = */ true,
+    );
     println!("nero-notes: opened {n} note(s)");
     while !quit::requested() {
         std::thread::sleep(std::time::Duration::from_millis(250));
