@@ -465,7 +465,7 @@ pub fn read_board_settings() -> Option<BoardSettings> {
     match fs::read(settings_file()) {
         Ok(b) => serde_json::from_slice(&b).ok(),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Some(BoardSettings::default()),
-        // lint-allow(swallowed-error): quiet by design, as read_note_opacity
+        // quiet by design, as read_note_opacity
         Err(_) => None,
     }
 }

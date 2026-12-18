@@ -12,7 +12,9 @@
 
 #![forbid(unsafe_code)]
 
-use crate::notes::{HIDE_MARKER, hide_marker_time, is_open, lock_note, remove_lock, self_cmd};
+use crate::notes::{
+    HIDE_MARKER, hide_marker_time, icon, is_open, lock_note, remove_lock, self_cmd,
+};
 use crate::{dated, store, theme, x11};
 use eframe::egui::{
     self, Color32, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Vec2, ViewportCommand,
@@ -161,6 +163,17 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// A path: a picture or a file to copy in, else (a folder, gone) a link to it.
+fn of_path(p: PathBuf) -> Pasted {
+    if is_picture(&p) && p.is_file() {
+        Pasted::Picture(p)
+    } else if p.is_file() {
+        Pasted::File(p)
+    } else {
+        Pasted::Link(format!("file://{}", p.display()))
+    }
+}
+
 fn classify(text: &str) -> Option<Pasted> {
     let t = text.trim();
     if t.is_empty() {
@@ -175,13 +188,7 @@ fn classify(text: &str) -> Option<Pasted> {
         .map(|p| PathBuf::from(percent_decode(p)))
         .or_else(|| t.starts_with('/').then(|| PathBuf::from(t)));
     if let Some(p) = file {
-        if is_picture(&p) && p.is_file() {
-            return Some(Pasted::Picture(p));
-        }
-        if p.is_file() {
-            return Some(Pasted::File(p));
-        }
-        return Some(Pasted::Link(format!("file://{}", p.display())));
+        return Some(of_path(p));
     }
     if t.starts_with("http://") || t.starts_with("https://") {
         return Some(Pasted::Link(t.to_owned()));
@@ -367,7 +374,13 @@ fn list_topics() -> Vec<(String, String, bool)> {
         .flatten()
         .filter_map(|e| {
             let folder = e.file_name().to_str()?.to_owned();
-            let b = store::try_load_json::<Board>(&e.path().join("board.json")).ok()?;
+            let b = match store::try_load_json::<Board>(&e.path().join("board.json")) {
+                Ok(b) => b,
+                Err(err) => {
+                    eprintln!("nero-notes: topic {folder} not listed: {err}");
+                    return None;
+                }
+            };
             Some((folder, b.name, b.finished))
         })
         .collect();
@@ -449,7 +462,11 @@ fn export_html(dir: &Path, b: &Board, out: &Path) -> std::io::Result<PathBuf> {
         .filter(|d| !d.is_empty())
         .collect();
     let span = match (dates.first(), dates.last()) {
-        (Some(a), Some(z)) => format!(" · {} – {}", &a[..10.min(a.len())], &z[..10.min(z.len())]),
+        (Some(a), Some(z)) => format!(
+            " · {} – {}",
+            a.get(..10).unwrap_or(a),
+            z.get(..10).unwrap_or(z)
+        ),
         _ => String::new(),
     };
     let mut h = format!(
@@ -673,7 +690,7 @@ impl BoardApp {
                 ),
                 Err(e) => format!("No mkpdf ({e}); HTML to print: {}", html.display()),
             };
-            // lint-allow(swallowed-error): a closed board no longer wants the result
+            // a closed board no longer wants the result
             let _ = tx.send(msg);
             ctx.request_repaint();
         });
@@ -694,9 +711,7 @@ impl BoardApp {
             },
         };
         // text first, as Ctrl+V does: a copied file comes as its address
-        // lint-allow(swallowed-error): no text on the clipboard means try a picture
         let text = cb.get_text().ok().filter(|t| !t.trim().is_empty());
-        // lint-allow(swallowed-error): an empty clipboard pastes nothing
         let img = text.is_none().then(|| cb.get_image().ok()).flatten();
         let key = match (&text, &img) {
             (Some(t), _) => fingerprint(t.as_bytes()),
@@ -763,7 +778,7 @@ impl BoardApp {
         if now != self.hide_seen {
             self.hide_seen = now;
             if now.is_some() {
-                self.close(ctx, true);
+                self.close(ctx, /* hidden = */ true);
                 return;
             }
         }
@@ -779,11 +794,11 @@ impl BoardApp {
             != (&self.settings.board_monitor, self.settings.board_workspace);
         self.settings = s;
         if !self.settings.board {
-            self.close(ctx, false);
+            self.close(ctx, /* hidden = */ false);
         } else if moved {
             // GNOME takes a workspace only when a window appears: a new window, which
             // waits for this one's lock
-            self.close(ctx, false);
+            self.close(ctx, /* hidden = */ false);
             if self.closing {
                 self.lock = None;
                 if let Err(e) =
@@ -841,7 +856,8 @@ impl BoardApp {
             what,
             date,
             date_from: from.to_owned(),
-            free: None,
+            // added while sorted: back where it was dropped when the sort is turned off
+            free: b.sorted.then_some(pos),
         });
         if b.sorted {
             lay_out_by_date(&mut b.items);
@@ -869,9 +885,8 @@ impl BoardApp {
                 });
                 match read {
                     Ok((img, date)) => self.add_picture(img.to_rgba8(), date),
-                    Err(e) => {
-                        self.info = Some((format!("{}: {e}", path.display()), Instant::now()))
-                    }
+                    // a picture this build cannot decode (HEIC) is still kept, as a file
+                    Err(_) => self.add_pasted(Pasted::File(path)),
                 }
             }
             Pasted::File(path) => {
@@ -957,7 +972,8 @@ impl BoardApp {
         for f in dropped {
             let p = f.path();
             if !p.as_os_str().is_empty() {
-                self.add_pasted_text(&format!("file://{}", p.display()));
+                // the path as it is: through file:// a "%20" in a file name would be decoded
+                self.add_pasted(of_path(p.to_path_buf()));
             } else if let Ok(bytes) = f.bytes()
                 && let Ok(img) = image::load_from_memory(&bytes)
             {
@@ -1075,7 +1091,7 @@ impl BoardApp {
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if icon(ui, "—", "Hide (the eye in the top bar brings it back)").clicked() {
-                            self.close(ui.ctx(), true);
+                            self.close(ui.ctx(), /* hidden = */ true);
                         }
                         let rest = ui.available_rect_before_wrap();
                         let drag = ui.allocate_rect(rest, Sense::click_and_drag());
@@ -1277,10 +1293,26 @@ impl BoardApp {
             let d = d.on_hover_text(format!(
                 "Date from: {from} · click to change (YYYY-MM-DD HH:MM)"
             ));
+            let was = id.with("date-was");
+            if d.gained_focus() {
+                let old = (it.date.clone(), it.date_from.clone());
+                ui.data_mut(|m| m.insert_temp(was, old));
+            }
             if d.changed() {
                 it.date_from = "edited".to_owned();
             }
             if d.lost_focus() {
+                // a typo would sort wrong: written the one way, or back to what it was
+                let t = it.date.trim();
+                if t.is_empty() {
+                    it.date.clear();
+                } else if let Some(p) = dated::parse_date(t) {
+                    it.date = dated::fmt(p);
+                } else if let Some((date, from)) = ui.data(|m| m.get_temp::<(String, String)>(was))
+                {
+                    it.date = date;
+                    it.date_from = from;
+                }
                 act = ItemAct::Redated;
             }
         }
@@ -1478,15 +1510,6 @@ fn open(url: &str) {
     }
 }
 
-fn icon(ui: &mut egui::Ui, s: &str, tip: &str) -> egui::Response {
-    ui.add(
-        egui::Button::new(RichText::new(s).size(15.0))
-            .frame(false)
-            .min_size(Vec2::new(22.0, 22.0)),
-    )
-    .on_hover_text(tip)
-}
-
 impl eframe::App for BoardApp {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if crate::quit::requested() && !self.closing {
@@ -1501,7 +1524,13 @@ impl eframe::App for BoardApp {
         self.shown = true;
         if let Some(win) = x11::window_id(frame) {
             let ws = self.settings.board_workspace;
-            if let Err(e) = x11::prepare_unmapped(win, false, false, ws == 0, ws.checked_sub(1)) {
+            if let Err(e) = x11::prepare_unmapped(
+                win,
+                /* utility = */ false,
+                /* above = */ false,
+                ws == 0,
+                ws.checked_sub(1),
+            ) {
                 eprintln!("nero-notes: window setup failed: {e}");
             }
         }
@@ -1530,9 +1559,19 @@ impl eframe::App for BoardApp {
         }
         self.track_window(&ctx);
         self.take_input(&ctx);
-        if let Some(msg) = self.export.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            self.export = None;
-            self.info = Some((msg, Instant::now()));
+        if let Some(rx) = &self.export {
+            let msg = match rx.try_recv() {
+                Ok(msg) => Some(msg),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                // the PDF thread died: Finish must not stay greyed out
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    Some("PDF step stopped without a result".to_owned())
+                }
+            };
+            if let Some(msg) = msg {
+                self.export = None;
+                self.info = Some((msg, Instant::now()));
+            }
         }
         self.header(ui);
         if let Some((m, at)) = &self.info {
@@ -1617,7 +1656,7 @@ mod tests {
             classify("file:///tmp/a%20b.txt"),
             Some(Pasted::Link("file:///tmp/a b.txt".into()))
         );
-        let pic = std::env::temp_dir().join(format!("nero-board-{}.png", std::process::id()));
+        let pic = std::env::temp_dir().join(format!("nero-board-{}.png", uuid::Uuid::new_v4()));
         std::fs::write(&pic, b"x").unwrap();
         assert_eq!(
             classify(&format!("file://{}", pic.display())),
@@ -1625,6 +1664,12 @@ mod tests {
         );
         std::fs::remove_file(&pic).unwrap();
         assert_eq!(percent_decode("%zz%41"), "%zzA");
+        // a dropped file keeps its name as it is, "%41" and all
+        let odd =
+            std::env::temp_dir().join(format!("nero-board-{}-100%41.txt", uuid::Uuid::new_v4()));
+        std::fs::write(&odd, b"x").unwrap();
+        assert_eq!(of_path(odd.clone()), Pasted::File(odd.clone()));
+        std::fs::remove_file(&odd).unwrap();
     }
 
     #[test]
@@ -1726,7 +1771,7 @@ mod tests {
 
     #[test]
     fn finish_writes_the_items_by_date() {
-        let out = std::env::temp_dir().join(format!("nero-board-export-{}", std::process::id()));
+        let out = std::env::temp_dir().join(format!("nero-board-export-{}", uuid::Uuid::new_v4()));
         let b = Board {
             name: "Trip".into(),
             items: vec![

@@ -166,17 +166,24 @@ pub fn parse_date(s: &str) -> Option<NaiveDateTime> {
         }
     };
     let date = NaiveDate::from_ymd_opt(year, month, day)?;
-    let pm = toks.iter().any(|t| t.eq_ignore_ascii_case("pm"));
-    let time_tok = toks
+    let time_at = toks
         .iter()
-        .find(|t| t.contains(':') && t.split(':').all(|p| p.parse::<u32>().is_ok()));
-    let time = toks
-        .iter()
-        .find_map(|t| {
+        .position(|t| t.contains(':') && t.split(':').all(|p| p.parse::<u32>().is_ok()));
+    let time_tok = time_at.map(|i| toks[i]);
+    // AM/PM only right after the time: the German "am" (on) elsewhere is no clock
+    let half = time_at
+        .and_then(|i| toks.get(i + 1))
+        .map(|t| t.to_ascii_lowercase());
+    let time = time_tok
+        .and_then(|t| {
             let mut p = t.split(':');
             let h: u32 = p.next()?.parse().ok()?;
             let m: u32 = p.next()?.parse().ok()?;
-            let h = if pm && h < 12 { h + 12 } else { h };
+            let h = match (half.as_deref(), h) {
+                (Some("pm"), 1..=11) => h + 12,
+                (Some("am"), 12) => 0,
+                _ => h,
+            };
             chrono::NaiveTime::from_hms_opt(h, m, 0)
         })
         .unwrap_or_default();
@@ -229,8 +236,9 @@ pub fn embedded_date(bytes: &[u8]) -> Option<String> {
 /// A file's own time: the earlier of when it was made here and last changed (a copy
 /// keeps the change time, so that one is often the older).
 pub fn file_time(p: &Path) -> Option<String> {
+    // lint-allow(swallowed-error): a file gone or unreadable has no time of its own, so the paste time is used
     let m = std::fs::metadata(p).ok()?;
-    // lint-allow(swallowed-error): a file system without birth times gives the change time only
+    // a file system without birth times gives the change time only
     let t = [m.created().ok(), m.modified().ok()]
         .into_iter()
         .flatten()
@@ -283,6 +291,12 @@ mod tests {
         assert_eq!(p("12/17/2026"), "2026-12-17 00:00");
         assert_eq!(p("2026-12-17T14:05:00"), "2026-12-17 14:05");
         assert_eq!(p("December 17, 2026 2:05 PM"), "2026-12-17 14:05");
+        assert_eq!(p("December 17, 2026 12:30 AM"), "2026-12-17 00:30");
+        assert_eq!(p("December 17, 2026 12:30 PM"), "2026-12-17 12:30");
+        assert_eq!(
+            p("Gesendet: Donnerstag, am 17. Dezember 2026 12:30"),
+            "2026-12-17 12:30"
+        );
         assert_eq!(p("mardi 15 décembre 2026 10:00"), "2026-12-15 10:00");
         assert_eq!(p("Sat, 3 Oct 2026 07:00"), "2026-10-03 07:00");
         assert!(parse_date("no date here").is_none());
