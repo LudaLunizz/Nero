@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0231"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0232"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,7 +34,20 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.31
+## What's new in 0.2.32
+
+**The notes board out of the way, and an eye that always answers** (#182 #183, PR #184).
+
+- The board has no taskbar icon, opens maximized and goes on the last
+  workspace by default (with Nero Workspaces: the last one of its screen).
+- The eye's menu has a *Notes* and a *Board* switch; a click on the eye shows
+  or hides both, and it is crossed out only when neither is open.
+- The eye no longer gets stuck when the board is on another workspace, and a
+  hidden board closes at once instead of after 2-3 s.
+
+[Release notes 0.2.32](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.32)
+
+### In 0.2.31
 
 **The top-edge stop only with Ctrl, and lighter board files** (#178 #179, PR #180).
 
