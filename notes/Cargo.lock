@@ -1673,7 +1673,7 @@ dependencies = [
 
 [[package]]
 name = "nero-notes"
-version = "0.2.29"
+version = "0.2.30"
 dependencies = [
  "arboard",
  "chacha20poly1305",
