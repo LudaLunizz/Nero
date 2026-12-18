@@ -13,7 +13,7 @@
 //! The recovery code (`nero-notes recovery-code`) is the same key written out; with it
 //! the data can be opened again if the keyring entry is ever lost (`restore-key`).
 
-use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use chacha20poly1305::aead::{Aead, AeadInPlace, KeyInit, Payload};
 use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
 use std::collections::HashMap;
 use std::io;
@@ -70,19 +70,16 @@ fn aad_for(label: &str) -> Vec<u8> {
 fn seal_v2(key: &[u8; 32], label: &str, plain: &[u8]) -> io::Result<Vec<u8>> {
     let nonce = random::<24>()?;
     let aad = aad_for(label);
-    let ct = XChaCha20Poly1305::new(Key::from_slice(key))
-        .encrypt(
-            XNonce::from_slice(&nonce),
-            Payload {
-                msg: plain,
-                aad: &aad,
-            },
-        )
-        .map_err(|_| io::Error::other("encryption failed"))?;
-    let mut out = Vec::with_capacity(MAGIC2.len() + 24 + ct.len());
+    // encrypted in place in the output: one buffer the file's size, not two (big board files)
+    let head = MAGIC2.len() + 24;
+    let mut out = Vec::with_capacity(head + plain.len() + 16);
     out.extend_from_slice(MAGIC2);
     out.extend_from_slice(&nonce);
-    out.extend_from_slice(&ct);
+    out.extend_from_slice(plain);
+    let tag = XChaCha20Poly1305::new(Key::from_slice(key))
+        .encrypt_in_place_detached(XNonce::from_slice(&nonce), &aad, &mut out[head..])
+        .map_err(|_| io::Error::other("encryption failed"))?;
+    out.extend_from_slice(&tag);
     Ok(out)
 }
 
@@ -130,12 +127,36 @@ pub fn seal_file(label: &str, plain: &[u8]) -> io::Result<Vec<u8>> {
     seal_v2(key, label, plain)
 }
 
-/// Decrypt a data file named `label`.
-pub fn open_file(label: &str, bytes: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
+/// Decrypt a data file named `label`, in place in `bytes` (v2 only).
+pub fn open_file(label: &str, bytes: Vec<u8>) -> io::Result<Zeroizing<Vec<u8>>> {
     let key = KEY
         .get()
         .ok_or_else(|| io::Error::other("the data key is not loaded"))?;
-    open_any(key, label, bytes, /* allow_v1 = */ false)
+    open_in_place(key, label, bytes)
+}
+
+/// [`open_any`] for v2 without a second buffer the file's size; the tag is checked
+/// before anything is decrypted.
+fn open_in_place(key: &[u8; 32], label: &str, bytes: Vec<u8>) -> io::Result<Zeroizing<Vec<u8>>> {
+    let head = MAGIC2.len() + 24;
+    if !bytes.starts_with(MAGIC2) || bytes.len() < head + 16 {
+        return open_any(key, label, &bytes, /* allow_v1 = */ false);
+    }
+    let mut buf = Zeroizing::new(bytes);
+    let end = buf.len() - 16;
+    let nonce = *XNonce::from_slice(&buf[MAGIC2.len()..head]);
+    let tag = *chacha20poly1305::Tag::from_slice(&buf[end..]);
+    XChaCha20Poly1305::new(Key::from_slice(key))
+        .decrypt_in_place_detached(&nonce, &aad_for(label), &mut buf[head..end], &tag)
+        .map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "cannot be decrypted (damaged, another key, or another file's)",
+            )
+        })?;
+    buf.truncate(end);
+    buf.drain(..head);
+    Ok(buf)
 }
 
 pub fn ready() -> bool {
@@ -719,6 +740,39 @@ mod tests {
             open_any(&k, "x.json", &old, false).is_err(),
             "v1 refused for our own notes"
         );
+    }
+
+    #[test]
+    fn in_place_open_matches_the_copying_one() {
+        let k = [7u8; 32];
+        let plain: Vec<u8> = (0..100_000u32).map(|i| i as u8).collect();
+        let s = seal_v2(&k, "board/x.file", &plain).unwrap();
+        assert_eq!(s.len(), 8 + 24 + plain.len() + 16);
+        assert_eq!(
+            open_any(&k, "board/x.file", &s, false).unwrap().as_slice(),
+            &plain[..]
+        );
+        assert_eq!(
+            open_in_place(&k, "board/x.file", s.clone())
+                .unwrap()
+                .as_slice(),
+            &plain[..]
+        );
+        assert!(
+            open_in_place(&k, "board/y.file", s.clone()).is_err(),
+            "swapped file must not open"
+        );
+        let mut bad = s.clone();
+        bad[100] ^= 1;
+        assert!(
+            open_in_place(&k, "board/x.file", bad).is_err(),
+            "damaged file must not open"
+        );
+        assert!(
+            open_in_place(&k, "x", seal_with(&k, b"old").unwrap()).is_err(),
+            "v1 refused"
+        );
+        assert!(open_in_place(&k, "x", b"PLNENC2\nshort".to_vec()).is_err());
     }
 
     #[test]

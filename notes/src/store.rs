@@ -327,7 +327,7 @@ pub fn label_of(path: &Path) -> String {
 pub fn read_file(path: &Path) -> io::Result<zeroize::Zeroizing<Vec<u8>>> {
     let bytes = fs::read(path)?;
     if crate::crypt::is_encrypted(&bytes) {
-        crate::crypt::open_file(&label_of(path), &bytes)
+        crate::crypt::open_file(&label_of(path), bytes)
     } else {
         Err(io::Error::new(
             io::ErrorKind::InvalidData,
