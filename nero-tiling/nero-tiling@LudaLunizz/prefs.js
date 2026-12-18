@@ -141,7 +141,7 @@ export default class NeroTilingPrefs extends ExtensionPreferences {
         auto.add(switchRow('Auto-tiling', 'Every new window goes into the first free tile of its screen\'s layout.', settings, 'enable-autotiling'));
 
         const drag = group(tiling, 'Dragging a window');
-        drag.add(switchRow('Ctrl-drag tiling', 'Hold Ctrl while dragging: the layout shows, the window drops into the free space or tile under the pointer.', settings, 'ctrl-drag-tiling'));
+        drag.add(switchRow('Ctrl-drag tiling', 'Hold Ctrl while dragging: the layout shows, the window drops into the free space or tile under the pointer; at a top edge it stops once, and the top row fills the screen.', settings, 'ctrl-drag-tiling'));
         drag.add(switchRow('Span tiles', 'While Ctrl-dragging, press Alt too: the window covers every tile from where Alt went down to the pointer.', settings, 'span-tiles'));
         drag.add(switchRow('Screen edges', 'A plain drag to a screen edge snaps into the layout tile at that spot of the edge.', settings, 'screen-edges'));
         drag.add(switchRow('Top edge fills the screen', 'Drag to the very top of a screen, beside the layout bar: the window fills the whole screen. On the main screen (with the snap assistant on) the whole layout-bar band works.', settings, 'top-edge-maximize'));

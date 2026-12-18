@@ -362,7 +362,7 @@ export default class NeroTiling extends Extension {
   _onGrabBegin(w, op) {
     if (!w) return;
     const name = grabName(op);
-    // every moved window is held once at a top edge, also one Nero does not tile
+    // with Ctrl, every moved window is held once at a top edge, also one Nero does not tile
     if (name === "MOVING" && !(tileable(w) || w.is_fullscreen() || isMax(w)) && w.get_window_type() === Meta.WindowType.NORMAL) {
       this._stopDrag();
       const [x, y] = global.get_pointer();
@@ -386,17 +386,19 @@ export default class NeroTiling extends Extension {
   // A drag over the top edge of a screen (going down onto it, or up off it)
   // stops once on that screen's top row, so its top band's maximize can be
   // hit; pull back 10 px and push again to go through. Side edges never stop
-  // (user, 15 + 16 Dec)
+  // (user, 15 + 16 Dec). Only while Ctrl is held; without it the drag goes
+  // straight through (user, 18 Dec)
   _makeHolds(d) {
     const mons = [...Array(global.display.get_n_monitors()).keys()].map((i) => plain(global.display.get_monitor_geometry(i)));
+    d.ctrl = (global.get_pointer()[2] & Clutter.ModifierType.CONTROL_MASK) !== 0;
     d.holds = holdEdges(mons).map((e) => ({ ...e, dir: d.start.y < e.y ? "down" : "up", held: false, barrier: null }));
-    d.holds.forEach((h) => this._arm(h));
+    d.holds.forEach((h) => this._arm(h, d.ctrl));
   }
 
-  _arm(h) {
+  _arm(h, on) {
     h.barrier?.destroy();
     h.barrier = null;
-    if (!h.dir) return;
+    if (!h.dir || !on) return;
     // down: a barrier just under row y that lets the pointer back up; up: one on row y that lets it back down
     const y = h.dir === "down" ? h.y + 1 : h.y;
     try {
@@ -411,9 +413,11 @@ export default class NeroTiling extends Extension {
     if (!d) return GLib.SOURCE_REMOVE;
     const [x, y, mods] = global.get_pointer();
     const p = { x, y };
+    const ctrl = (mods & Clutter.ModifierType.CONTROL_MASK) !== 0, flip = ctrl !== d.ctrl;
+    d.ctrl = ctrl;
     for (const h of d.holds) {
       const was = h.dir;
-      if (holdStep(h, p) !== was) this._arm(h);
+      if (holdStep(h, p) !== was || flip) this._arm(h, ctrl);
     }
     if (d.holdOnly) return GLib.SOURCE_CONTINUE;
     if (!d.moved && Math.hypot(x - d.start.x, y - d.start.y) > 4) {
@@ -476,6 +480,14 @@ export default class NeroTiling extends Extension {
     }
     d.assist = null;
     this._overlay.hideAssistant();
+    // Ctrl-drag: the top row (where the hold stops the pointer), above the layout, maximizes (user, 18 Dec)
+    if (this._on("top-edge-maximize") && p.y <= g.y + 1) {
+      d.max = true;
+      d.mon = mon;
+      d.target = wa;
+      this._overlay.show(tiles, d.target);
+      return GLib.SOURCE_CONTINUE;
+    }
     if (!(mods & Clutter.ModifierType.MOD1_MASK) || !this._on("span-tiles")) d.spanFrom = -1;
     else if (d.spanFrom < 0) d.spanFrom = tileAt(tiles, p);
     try {
