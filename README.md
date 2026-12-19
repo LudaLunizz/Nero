@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0232"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0233"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,7 +34,23 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.32
+## What's new in 0.2.33
+
+**A full code review: fixes across tiling, notes and taskbar setup** (#186, PR #187).
+
+- Tiling: new windows and drop targets keep the inner gap, tiles stay inside
+  a work area with an odd size, and a crossing line's group no longer moves
+  along when you drag a line.
+- Notes: a board switch or item delete stops when the save fails (nothing is
+  lost), the key check only counts real notes and boards, and the extension
+  keeps your `date_headers` setting.
+- `nero taskbar setup` / `undo`: the system monitor follows `XDG_CONFIG_HOME`,
+  Dash to Panel works from distro packages, and setup again after an undo
+  works.
+
+[Release notes 0.2.33](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.33)
+
+### In 0.2.32
 
 **The notes board out of the way, and an eye that always answers** (#182 #183, PR #184).
 
