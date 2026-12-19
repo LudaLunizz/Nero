@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0233"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0234"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,7 +34,21 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.33
+## What's new in 0.2.34
+
+**Window standby: put a window to sleep so it stops drawing** (#189, PR #190).
+
+- Off by default: switch it on in nero-layout's settings (a new settings window).
+- Then pick **Standby** in a window's menu (Alt+Space). The window shows a
+  dimmed still picture and the app stops drawing (Wayland apps only); the app
+  itself keeps running.
+- It wakes when it gets the focus or you click it, or only with
+  **Wake from standby** in the window menu if you set wake-up to manual.
+- The window D-Bus API can do it too (`Act` with `standby` / `wake`).
+
+[Release notes 0.2.34](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.34)
+
+### In 0.2.33
 
 **A full code review: fixes across tiling, notes and taskbar setup** (#186, PR #187).
 
