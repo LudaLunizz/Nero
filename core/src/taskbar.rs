@@ -121,12 +121,21 @@ pub fn latest_backup(names: &[String]) -> Option<&String> {
         .map(|(_, n)| n)
 }
 
-/// True when the folder holds a setup record that was undone already: then the
-/// old no-record path must not load a Dash to Panel backup a second time.
+/// True when the folder holds a setup record that was undone after the newest
+/// Dash to Panel backup: then the old no-record path must not load that backup a
+/// second time. An older undo (a later setup lost its record) does not count.
 pub fn already_undone(names: &[String]) -> bool {
+    let newest = latest_backup(names).and_then(|n| n.get(14..29));
     names
         .iter()
-        .any(|n| n.starts_with("taskbar-setup.") && n.ends_with(".undone.json"))
+        .filter_map(|n| {
+            n.strip_prefix("taskbar-setup.")?
+                .strip_suffix(".undone.json")
+        })
+        .any(|undone| match newest {
+            Some(backup) => undone >= backup,
+            None => true,
+        })
 }
 
 /// A `YYYYMMDD-HHMMSS` stamp (UTC) from seconds since 1970, for when date(1) can't
@@ -415,6 +424,16 @@ mod tests {
             "taskbar-setup.20261128-090000.undone.json"
         ])));
         assert!(!already_undone(&a(&["taskbar-setup.json"])));
+        // setup, undo, setup again, then its record was moved away: the new backup loads
+        assert!(!already_undone(&a(&[
+            "dash-to-panel-20261127-013000.dconf",
+            "taskbar-setup.20261128-090000.undone.json",
+            "dash-to-panel-20261129-100000.dconf",
+        ])));
+        assert!(already_undone(&a(&[
+            "dash-to-panel-20261127-013000.dconf",
+            "taskbar-setup.20261128-090000.undone.json",
+        ])));
         assert_eq!(
             backup_name("20261127-013000"),
             "dash-to-panel-20261127-013000.dconf"

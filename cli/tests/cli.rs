@@ -296,8 +296,9 @@ fn taskbar_setup_and_undo() {
         assert!(ext.join(f).is_file(), "{f}");
     }
     assert!(
+        // compiled in the staging folder, which is then renamed into place
         c.iter().any(|l| l.starts_with("glib-compile-schemas ")
-            && l.ends_with("nero-argos-split@LudaLunizz/schemas")),
+            && l.ends_with(".nero-argos-split@LudaLunizz.nero-new/schemas")),
         "{c:#?}"
     );
     assert!(

@@ -45,7 +45,11 @@ fn age_of(path: &Path, now_s: i64) -> i64 {
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         // lint-allow(result-to-default): a missing file counts as very old, that is the documented answer
-        .map_or(999, |t| now_s - t.as_secs() as i64)
+        // a clock set back gives a negative age: count it as old, else the file looks fresh for hours
+        .map_or(999, |t| match now_s - t.as_secs() as i64 {
+            age if age < 0 => 999,
+            age => age,
+        })
 }
 
 fn read(path: impl AsRef<Path>) -> Option<String> {
@@ -53,7 +57,6 @@ fn read(path: impl AsRef<Path>) -> Option<String> {
     fs::read_to_string(path).ok()
 }
 
-/// Two whole numbers from a state file, or None (anything else is ignored).
 /// Write a state file in one step: the panel runs every second and two runs can
 /// overlap, so a reader must never see a half-written file (it would read as no
 /// previous sample and show 0 for a beat). The temp name holds the pid, so two
@@ -66,6 +69,7 @@ fn write_atomic(path: &Path, text: &str) {
     }
 }
 
+/// Two whole numbers from a state file, or None (anything else is ignored).
 fn read_numbers(path: &Path, n: usize) -> Option<Vec<i64>> {
     let text = read(path)?;
     let v: Vec<i64> = text
@@ -79,6 +83,11 @@ fn read_numbers(path: &Path, n: usize) -> Option<Vec<i64>> {
 
 pub fn run(args: &[String]) -> i32 {
     let dir = state_dir();
+    // no XDG_RUNTIME_DIR and no HOME: never write into the current folder
+    if dir.is_relative() {
+        eprintln!("nero sysmon: neither XDG_RUNTIME_DIR nor HOME is set");
+        return 1;
+    }
     if let Err(e) = make_state_dir(&dir) {
         eprintln!("nero sysmon: cannot make {}: {e}", dir.display());
         return 1;

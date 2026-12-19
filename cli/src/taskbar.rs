@@ -152,6 +152,11 @@ fn write_atomic(target: &Path, text: &[u8], mode: u32) -> Res {
 }
 
 pub fn run_args(args: &[String]) -> i32 {
+    // every path here hangs off HOME; without it they would land in the current folder
+    if home().as_os_str().is_empty() {
+        eprintln!("nero taskbar: HOME is not set");
+        return 1;
+    }
     let result = match tb::parse_args(args) {
         Ok(tb::Task::Setup { monitor }) => setup(monitor.as_deref()),
         Ok(tb::Task::Undo) => undo(),
@@ -191,7 +196,7 @@ fn write_record(state: &Path, r: &tb::Record) -> Res {
 }
 
 fn sysmon_path() -> PathBuf {
-    home().join(".config/argos/sysmon.1s.sh")
+    xdg("XDG_CONFIG_HOME", ".config").join("argos/sysmon.1s.sh")
 }
 
 fn split_dir() -> PathBuf {
@@ -431,16 +436,18 @@ fn setup(monitor: Option<&str>) -> Res {
     // on disk before anything changes, so a setup that stops halfway can be undone
     write_record(&state, &record)?;
 
-    // Dash to Panel keeps its schema in its own folder, where plain gsettings does not look
-    let dtp_dir = tb::extension_path(&run("gnome-extensions", &["info", tb::DTP])?)
-        .filter(|d| Path::new(d).join("schemas").is_dir())
-        .ok_or("can't find Dash to Panel's schemas folder")?;
-    let schemas = format!("{dtp_dir}/schemas");
+    // a Dash to Panel from extensions.gnome.org keeps its schema in its own folder,
+    // where plain gsettings does not look; a distro package installs it globally
+    let schemas = tb::extension_path(&run("gnome-extensions", &["info", tb::DTP])?)
+        .map(|d| format!("{d}/schemas"))
+        .filter(|s| Path::new(s).is_dir());
     for (key, value) in tb::DTP_SETTINGS {
-        run(
-            "gsettings",
-            &["--schemadir", &schemas, "set", tb::DTP_SCHEMA, key, value],
-        )?;
+        let mut args = vec![];
+        if let Some(s) = &schemas {
+            args.extend(["--schemadir", s.as_str()]);
+        }
+        args.extend(["set", tb::DTP_SCHEMA, key, value]);
+        run("gsettings", &args)?;
     }
     // Ubuntu's own dock would sit next to it
     run_quiet("gnome-extensions", &["disable", tb::UBUNTU_DOCK]);
@@ -448,11 +455,9 @@ fn setup(monitor: Option<&str>) -> Res {
 
     // 2. the system monitor in Argos
     if argos {
-        let before = install_sysmon(&state, &stamp)?;
-        tb::note_sysmon(&mut record, before);
-        write_record(&state, &record)?;
+        install_sysmon(&state, &stamp, &mut record)?;
         run("gnome-extensions", &["enable", tb::ARGOS])?;
-        println!("sysmon.1s.sh installed in ~/.config/argos");
+        println!("installed {}", sysmon_path().display());
     } else {
         println!(
             "Argos is not installed, skipped the sysmon script: https://extensions.gnome.org/extension/1176/argos/"
@@ -471,8 +476,9 @@ fn setup(monitor: Option<&str>) -> Res {
 }
 
 /// The Argos script that hands over to this program. An older script of another
-/// kind (the bash version, or your own) is saved first. Says what was there.
-fn install_sysmon(state: &Path, stamp: &str) -> Res<tb::SysmonBefore> {
+/// kind (the bash version, or your own) is saved first, and the record notes it
+/// before the wrapper goes in, so a setup cut off here can still be undone.
+fn install_sysmon(state: &Path, stamp: &str, record: &mut tb::Record) -> Res {
     let target = sysmon_path();
     if let Some(dir) = target.parent() {
         // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
@@ -498,8 +504,9 @@ fn install_sysmon(state: &Path, stamp: &str) -> Res<tb::SysmonBefore> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => tb::SysmonBefore::Absent,
         Err(e) => return Err(format!("cannot read {}: {e}", target.display())),
     };
-    write_atomic(&target, wrapper.as_bytes(), 0o755)?;
-    Ok(before)
+    tb::note_sysmon(record, before);
+    write_record(state, record)?;
+    write_atomic(&target, wrapper.as_bytes(), 0o755)
 }
 
 /// The monitor setting of the split extension that is there now, if it reads.
@@ -522,25 +529,33 @@ fn split_monitor() -> Option<String> {
 
 fn install_split(monitor: &str) -> Res {
     let dir = split_dir();
-    if dir.exists() {
+    // built next to it first, so a failed write or schema compile leaves the old one whole
+    let new = dir.with_file_name(format!(".{}.nero-new", tb::SPLIT));
+    if new.exists() {
         // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
-        fs::remove_dir_all(&dir).map_err(|e| format!("cannot replace {}: {e}", dir.display()))?;
+        fs::remove_dir_all(&new).map_err(|e| format!("cannot clear {}: {e}", new.display()))?;
     }
-    let schemas = dir.join("schemas");
+    let schemas = new.join("schemas");
     // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
     fs::create_dir_all(&schemas).map_err(|e| format!("cannot make {}: {e}", schemas.display()))?;
     let put = |p: PathBuf, text: &str| {
         // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
         fs::write(&p, text).map_err(|e| format!("cannot write {}: {e}", p.display()))
     };
-    put(dir.join("extension.js"), SPLIT_JS)?;
-    put(dir.join("metadata.json"), SPLIT_META)?;
+    put(new.join("extension.js"), SPLIT_JS)?;
+    put(new.join("metadata.json"), SPLIT_META)?;
     put(
         schemas.join("org.gnome.shell.extensions.nero-argos-split.gschema.xml"),
         SPLIT_XML,
     )?;
-    let schemas = schemas.to_string_lossy().into_owned();
-    run("glib-compile-schemas", &[&schemas])?;
+    run("glib-compile-schemas", &[&schemas.to_string_lossy()])?;
+    if dir.exists() {
+        // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
+        fs::remove_dir_all(&dir).map_err(|e| format!("cannot replace {}: {e}", dir.display()))?;
+    }
+    // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
+    fs::rename(&new, &dir).map_err(|e| format!("cannot put {} in place: {e}", dir.display()))?;
+    let schemas = dir.join("schemas").to_string_lossy().into_owned();
     run(
         "gsettings",
         &[
