@@ -48,7 +48,7 @@ decisions made in a Rust core. Also holds the nero command."
 
 # 1. the core (wasm + loader into the extension folders) and the nero command
 core/build.sh
-cargo build --release --locked --manifest-path cli/Cargo.toml -j "${NERO_JOBS:-10}"
+cargo build --release --locked --manifest-path cli/Cargo.toml -j "${NERO_JOBS:-9}"
 CLI_TARGET="$(cargo metadata --manifest-path cli/Cargo.toml --format-version 1 --no-deps |
   python3 -c 'import sys, json; print(json.load(sys.stdin)["target_directory"])')"
 BIN="$CLI_TARGET/release/nero"
@@ -91,8 +91,9 @@ OUT=()
 build_deb() {
   local root="$WORK/deb" name="nero_${VERSION}_${DEB_ARCH}.deb"
   cp -a "$TREE" "$root"
-  cp "$DOC/LICENSE" "$root/usr/share/doc/nero/copyright"
-  mkdir -p "$root/DEBIAN"
+  # explicit modes: dpkg-deb refuses a DEBIAN folder made under a strict umask
+  install -m644 "$DOC/LICENSE" "$root/usr/share/doc/nero/copyright"
+  install -d -m755 "$root/DEBIAN"
   {
     echo "Package: nero"
     echo "Version: $VERSION"
