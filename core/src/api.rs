@@ -157,11 +157,16 @@ pub fn place(w: &PlaceWin, spot: &Spot, monitors: &[Monitor]) -> Result<Vec<Acti
     // lint-allow(flattened-error): the error is the text shown to the JS caller, there is no source to keep
     let index = i64::try_from(index).map_err(|e| e.to_string())?;
     let wa = m.work_area;
-    let rect = Rect::new(
+    // edges rounded, not sizes: rounding x and width apart can end 1 px past the work area
+    let (left, top) = (
         (wa.x + spot.x * wa.width).round(),
         (wa.y + spot.y * wa.height).round(),
-        (spot.width * wa.width).round(),
-        (spot.height * wa.height).round(),
+    );
+    let rect = Rect::new(
+        left,
+        top,
+        (wa.x + (spot.x + spot.width) * wa.width).round() - left,
+        (wa.y + (spot.y + spot.height) * wa.height).round() - top,
     );
     let mut steps = vec![];
     if w.fullscreen {
@@ -285,6 +290,20 @@ mod tests {
             s,
             vec![Action::MoveResize {
                 rect: Rect::new(1280.0, 32.0, 1280.0, 1408.0)
+            }]
+        );
+    }
+
+    #[test]
+    fn place_stays_inside_an_odd_work_area() {
+        let mut m = mons();
+        m[0].work_area = Rect::new(0.0, 0.0, 1001.0, 1001.0);
+        let s = place(&pw(), &spot("DP-1", 0.5, 0.5, 0.5, 0.5), &m).unwrap();
+        // 500.5 rounds up for x; the far edge still ends on the work area's
+        assert_eq!(
+            s,
+            vec![Action::MoveResize {
+                rect: Rect::new(501.0, 501.0, 500.0, 500.0)
             }]
         );
     }

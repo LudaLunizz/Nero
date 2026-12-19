@@ -22,6 +22,9 @@ eq("placeNew left taken -> right tile", placeNew(T, [T[0]], wa), T[1]);
 eq("placeNew all taken", placeNew(T, [T[0], T[1]], wa), null);
 // a window that grew 200 px into the right tile: the new window fits beside it
 eq("placeNew fits free space", placeNew(T, [R(100, 32, 1480, 1408)], wa), R(1580, 32, 1080, 1408));
+// with an inner gap the new window keeps it to its neighbour instead of growing into it
+const GAP = tileRects(half, wa, 10);
+eq("placeNew keeps the inner gap", placeNew(GAP, [GAP[0]], wa, 10), GAP[1]);
 print("test-logic: all passed");
 
 // drag: tile under the pointer, span, fluid shape, restore size

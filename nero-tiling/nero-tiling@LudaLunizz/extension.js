@@ -104,8 +104,10 @@ export default class NeroTiling extends Extension {
   }
 
   disable() {
-    if (this._switcherShow) SwitcherPopup.SwitcherPopup.prototype.show = this._switcherShow;
-    this._switcherShow = null;
+    // someone wrapped ours later: they keep calling through it (ours reads no settings then)
+    const proto = SwitcherPopup.SwitcherPopup.prototype;
+    if (this._switcherShow && proto.show === this._switcherOurs) proto.show = this._switcherShow;
+    this._switcherShow = this._switcherOurs = null;
     this._appMenu?.();
     this._appMenu = null;
     this._unhookWindowMenu();
@@ -124,7 +126,7 @@ export default class NeroTiling extends Extension {
     Main.wm.removeKeybinding("retile-monitor");
     this._restoreOverrides();
     for (const [obj, id] of this._sigs ?? []) obj.disconnect(id);
-    for (const [obj, id] of this._pending ?? []) obj.disconnect(id);
+    for (const [obj, ...ids] of this._pending ?? []) for (const id of ids) obj.disconnect(id);
     this._sigs = this._pending = null;
     this._settings = null;
   }
@@ -144,6 +146,7 @@ export default class NeroTiling extends Extension {
       });
       return show.apply(this, args);
     };
+    this._switcherOurs = proto.show;
   }
 
   // A feature switch from the settings window (all on by default).
@@ -198,7 +201,9 @@ export default class NeroTiling extends Extension {
   // Edit layout l on the screen last picked with Tab (first time: the primary).
   editLayout(l, isNew) {
     this._picker.close();
-    this._editor.open(l, this._editorMonitor ?? Main.layoutManager.primaryIndex, isNew);
+    // the screen picked last may be unplugged since
+    const m = this._editorMonitor;
+    this._editor.open(l, m !== undefined && m < global.display.get_n_monitors() ? m : Main.layoutManager.primaryIndex, isNew);
   }
 
   // Super+arrow: the focused window goes to the next tile that way; past the
@@ -254,7 +259,8 @@ export default class NeroTiling extends Extension {
     for (const w of app.get_windows()) {
       if (w.get_window_type() !== Meta.WindowType.NORMAL || w.is_skip_taskbar() || w.get_monitor() === mon) continue;
       w.move_to_monitor(mon);
-      if (this._settings.get_boolean("enable-autotiling")) this._autoTile(w);
+      // a menu Dash to Panel kept from before a disable still calls this
+      if (this._on("enable-autotiling")) this._autoTile(w);
     }
   }
 
@@ -491,7 +497,7 @@ export default class NeroTiling extends Extension {
     if (!(mods & Clutter.ModifierType.MOD1_MASK) || !this._on("span-tiles")) d.spanFrom = -1;
     else if (d.spanFrom < 0) d.spanFrom = tileAt(tiles, p);
     try {
-      d.target = dropTarget(tiles, othersOn(ws, mon, d.w), wa, p, d.spanFrom);
+      d.target = dropTarget(tiles, othersOn(ws, mon, d.w), wa, p, d.spanFrom, this._gaps()[0]);
     } catch (e) {
       console.error(`nero-tiling: drop target: ${e}`);
       d.target = tiles[tileAt(tiles, p)] ?? null;
@@ -665,10 +671,16 @@ export default class NeroTiling extends Extension {
     const actor = w.get_compositor_private();
     if (!actor) return;
     this._pending ??= [];
-    const entry = [actor, 0];
-    entry[1] = actor.connect("first-frame", () => {
+    const entry = [actor, 0, 0];
+    const done = () => {
       actor.disconnect(entry[1]);
+      actor.disconnect(entry[2]);
       this._pending = this._pending?.filter((e) => e !== entry) ?? null;
+    };
+    // a window closed before its first frame: no disconnect on a disposed actor later
+    entry[2] = actor.connect("destroy", done);
+    entry[1] = actor.connect("first-frame", () => {
+      done();
       if (!this._settings) return;
       this._toHome(w);
       if (this._settings.get_boolean("enable-autotiling") && tileable(w)) this._autoTile(w);
@@ -690,7 +702,7 @@ export default class NeroTiling extends Extension {
     if (!ws || mon < 0) return;
     const tiles = this._tiles(ws, mon);
     if (!tiles.length) return;
-    const r = placeNew(tiles, othersOn(ws, mon, w), plain(ws.get_work_area_for_monitor(mon)));
+    const r = placeNew(tiles, othersOn(ws, mon, w), plain(ws.get_work_area_for_monitor(mon)), this._gaps()[0]);
     if (r) this._place(w, r);
   }
 }
