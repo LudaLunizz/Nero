@@ -476,9 +476,20 @@ it for you after 15 seconds.
 Shut down at 2 AM with 14 windows across 3 monitors? Log back in and they're all
 exactly where you left them. That's it. That's the feature.
 
+**Window standby** (off by default; switch it on in nero-layout's settings): the
+window menu (right-click the title bar, or Alt+Space) gets *Standby*. The window
+then shows a dimmed still picture of itself with a *Standby* badge, and GNOME
+stops asking the app to draw it, so a busy chat client or browser window stops
+using CPU and GPU on drawing. The app keeps running: sound, calls and downloads
+go on. It wakes when you focus it (click it, Alt+Tab, the dock), or, if you pick
+that in the settings, only with *Wake from standby* in its window menu. Wayland
+windows only: an X11 app draws without asking GNOME, so it has no *Standby* item.
+
 It also puts a small **window API** on the session bus
 (`io.github.LudaLunizz.Nero.Windows`): list the windows and monitors, place a
-window on a spot of a monitor, focus, maximize, minimize or close it. The
+window on a spot of a monitor, focus, maximize, minimize or close it, or put it
+in standby and wake it (`Act` with `standby` / `wake`, only while the setting is
+on). The
 [`nero-mcp`](mcp/README.md) helper puts that API in front of an AI client as an
 MCP server (stdio, no network port; closing windows only with `--allow-close`):
 
@@ -720,11 +731,11 @@ Use a separate dconf profile so your real settings stay clean.
 
 ## Settings
 
-keep-onscreen, nero-tiling, nero-workspaces and nero-notes have a settings window: open it
+keep-onscreen, nero-tiling, nero-layout, nero-workspaces and nero-notes have a settings window: open it
 from the Extensions app (nero-tiling also from its tray icon gear, nero-notes from
 the eye's right-click menu: the eye on or off, the screen of the eye, note opacity, show/hide, the service
-and starting at login). nero-layout
-has none; use its gsettings keys.
+and starting at login). nero-layout's has only window standby; its layout
+keys are gsettings only.
 
 Every extension has gsettings keys for fine-tuning. The detailed reference for each
 one — password prompt placement, layout timing, workspace count, scroll cooldown,

@@ -25,6 +25,8 @@ jobs:
       - run: node --check keep-onscreen/nero-keep-onscreen@LudaLunizz/prefs.js
       - run: glib-compile-schemas --strict --dry-run keep-onscreen/nero-keep-onscreen@LudaLunizz/schemas
       - run: node --check nero-layout/nero-layout@LudaLunizz/extension.js
+      - run: node --check nero-layout/nero-layout@LudaLunizz/standby.js
+      - run: node --check nero-layout/nero-layout@LudaLunizz/prefs.js
       - run: glib-compile-schemas --strict --dry-run nero-layout/nero-layout@LudaLunizz/schemas
       - run: node --check nero-workspaces/nero-workspaces@LudaLunizz/extension.js
       - run: node --check nero-workspaces/nero-workspaces@LudaLunizz/prefs.js
