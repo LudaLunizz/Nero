@@ -48,14 +48,21 @@ export async function state() {
 export const settingsPath = () =>
     GLib.build_filenamev([GLib.get_user_config_dir(), 'nero-notes', 'settings.json']);
 
-// All of it from the gsettings: the opacity and the board keys.
+// The opacity and the board keys from the gsettings; keys only set by hand in the
+// file (date_headers) are kept.
 export function writeSettings(s) {
-    const json = {
+    let json = {};
+    try {
+        json = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(settingsPath())[1]));
+    } catch {}
+    if (typeof json !== 'object' || json === null || Array.isArray(json))
+        json = {};
+    Object.assign(json, {
         opacity: s.get_double('opacity'),
         board: s.get_boolean('board'),
         board_monitor: s.get_string('board-monitor'),
         board_workspace: s.get_uint('board-workspace'),
-    };
+    });
     GLib.mkdir_with_parents(GLib.path_get_dirname(settingsPath()), 0o700);
     GLib.file_set_contents(settingsPath(), JSON.stringify(json) + '\n');
 }

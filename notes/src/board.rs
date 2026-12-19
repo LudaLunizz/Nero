@@ -267,6 +267,15 @@ pub fn run_board() -> eframe::Result {
     let Some(lock) = lock_note(&lock_path(), Duration::from_millis(1500)) else {
         return Ok(()); // open already
     };
+    // decrypted copies an earlier board opened: plain text must not pile up there
+    // (shortcut: shared by every data folder, so a second board on another
+    // NERO_NOTES_DATA_DIR loses its open copies; key it by data folder if that matters)
+    match std::fs::remove_dir_all(open_dir()) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            eprintln!("nero-notes: cannot clear {}: {e}", open_dir().display());
+        }
+        _ => {}
+    }
     let path = board_path();
     let mut board: Board = if path.exists() {
         store::load_json(&path)
@@ -611,7 +620,10 @@ impl BoardApp {
 
     /// Open topic `folder` (None: the main board).
     fn switch(&mut self, folder: Option<String>) {
-        self.save_now();
+        // a failed save keeps this board open: switching would drop its unsaved edits
+        if !self.save_now() {
+            return;
+        }
         self.topic = folder.map(load_topic);
         self.board.topic = self.topic.as_ref().map(|t| t.folder.clone());
         self.textures.clear();
@@ -1187,14 +1199,20 @@ impl BoardApp {
                 if let Some(i) = deleted {
                     let dir = self.dir();
                     let it = self.cur().items.remove(i);
-                    // (removes any file; one that is gone already is fine)
-                    match it.what {
-                        What::Image => {
-                            remove_lock(&picture_path(&dir, &it.id));
-                            self.textures.remove(&it.id);
+                    // the board without it is on disk before its file goes, so a crash in
+                    // between never leaves a "picture missing" card; not saved: it stays
+                    if !self.save_now() {
+                        self.cur().items.insert(i, it);
+                    } else {
+                        // (removes any file; one that is gone already is fine)
+                        match it.what {
+                            What::Image => {
+                                remove_lock(&picture_path(&dir, &it.id));
+                                self.textures.remove(&it.id);
+                            }
+                            What::File { .. } => remove_lock(&file_path(&dir, &it.id)),
+                            _ => {}
                         }
-                        What::File { .. } => remove_lock(&file_path(&dir, &it.id)),
-                        _ => {}
                     }
                 }
                 self.cur().view = Some([view.min.x, view.min.y, view.max.x, view.max.y]);
@@ -1467,11 +1485,17 @@ enum ItemAct {
     Redated,
 }
 
+/// Where opened files are decrypted to (the runtime folder is in memory, /tmp may not be).
+fn open_dir() -> PathBuf {
+    dirs::runtime_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("nero-board-open")
+}
+
 /// Open the stored copy of a file: decrypted into the runtime folder, then xdg-open.
 fn open_copy(stored: &Path, name: &str) {
-    let dir = dirs::runtime_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("nero-board-open");
+    // one folder per stored file: two items with the same name never share a copy
+    let dir = open_dir().join(stored.file_stem().unwrap_or_default());
     let out = dir.join(name.replace('/', "_"));
     let done = std::fs::create_dir_all(&dir)
         .and_then(|()| store::read_file(stored))

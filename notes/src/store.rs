@@ -204,7 +204,8 @@ fn sweep_stale_tmp_in(root: &Path) -> usize {
         }
         n
     }
-    sweep(root, 2)
+    // deepest: topics/<folder>/board/<file>.tmp
+    sweep(root, 3)
 }
 
 /// The pid in a temp file name of [`write_atomic`]: `.<pid>.<n>.tmp` (or `.<pid>.tmp`).

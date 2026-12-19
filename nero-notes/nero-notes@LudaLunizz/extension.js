@@ -81,9 +81,13 @@ class NeroNotesEye extends PanelMenu.Button {
         Main.uiGroup.add_child(this._tip);
         this.connect('notify::hover', () => this._showTip(this.hover && !this._menu.isOpen));
         this._menu.connect('open-state-changed', () => this._showTip(false));
+        this._refreshIds = new Set();
         this.connect('destroy', () => {
             if (this._recountId)
                 GLib.source_remove(this._recountId);
+            for (const id of this._refreshIds)
+                GLib.source_remove(id);
+            this._refreshIds = null; // a command that ends after this starts no timers
             this._menu.destroy();
             this._tip.destroy();
         });
@@ -166,11 +170,15 @@ class NeroNotesEye extends PanelMenu.Button {
             Main.notify('Nero Notes', `${what} failed${r.out ? `: ${r.out}` : ''}`);
         // the notes fade and save for a moment before their lock changes; new ones may
         // wait for the keyring first
+        if (!this._refreshIds)
+            return;
         for (const ms of [600, 2000]) {
-            GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+            const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+                this._refreshIds?.delete(id);
                 this.refresh();
                 return GLib.SOURCE_REMOVE;
             });
+            this._refreshIds.add(id);
         }
     }
 

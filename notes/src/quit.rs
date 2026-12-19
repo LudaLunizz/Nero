@@ -152,7 +152,8 @@ fn data_dir_of(pid: &str) -> Option<PathBuf> {
         let key = format!("{name}=");
         env.split(|&b| b == 0)
             .find_map(|kv| kv.strip_prefix(key.as_bytes()))
-            .map(|v| std::ffi::OsString::from(String::from_utf8_lossy(v).into_owned()))
+            // the raw bytes, as my_data_dir has them: a lossy copy of a non-UTF-8 path never matches
+            .map(|v| <std::ffi::OsString as std::os::unix::ffi::OsStringExt>::from_vec(v.to_vec()))
     };
     let dir = crate::store::data_dir_in(get);
     let dir = if dir.is_absolute() {
