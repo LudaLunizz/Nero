@@ -28,6 +28,14 @@ const assert = (c, m) => { if (!c) { printerr(`FAIL: ${m}`); System.exit(1); } }
     assert(readOpacity() === 0.35, 'opacity written by a note');
     GLib.file_set_contents(path, '{ half');
     assert(readOpacity() === null, 'a broken file is no opacity');
+    // a broken file is written fresh; keys set by hand survive a write
+    const put = () => writeSettings({get_double: get, get_boolean: get, get_string: get, get_uint: get});
+    put();
+    assert(readOpacity() === 0.55, 'a broken file is replaced');
+    GLib.file_set_contents(path, '{"opacity":0.2,"date_headers":["Sent:"]}\n');
+    put();
+    const kept = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(path)[1]));
+    assert(kept.opacity === 0.55 && kept.date_headers?.[0] === 'Sent:', `date_headers kept: ${JSON.stringify(kept)}`);
     print('test-notes-run ok');
     loop.quit();
 })().catch(e => { printerr(e); System.exit(1); });

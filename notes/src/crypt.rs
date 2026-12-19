@@ -410,16 +410,29 @@ fn verify(key: &[u8; 32]) -> Result<(), KeyError> {
     }
 }
 
-/// The sealed notes (`notes/*.json` that start like an encrypted file).
+/// The sealed data files: the notes (`notes/<id>.json`) and the boards (`board.json`,
+/// `topics/*/board.json`) that start like an encrypted file. Kept-aside `.damaged-*`
+/// copies and cut-off temp files are left out: they never open under their own name,
+/// so one of them alone would lock every start out.
 fn sealed_files() -> Vec<PathBuf> {
+    sealed_files_in(&crate::store::data_dir())
+}
+
+fn sealed_files_in(data: &std::path::Path) -> Vec<PathBuf> {
     use std::io::Read as _;
-    let Ok(rd) = std::fs::read_dir(crate::store::notes_dir()) else {
-        return Vec::new();
-    };
+    let notes = data.join("notes");
+    let mut candidates: Vec<PathBuf> = crate::store::note_ids_in(&notes)
+        .iter()
+        .map(|id| notes.join(format!("{id}.json")))
+        .collect();
+    candidates.push(data.join("board.json"));
+    if let Ok(rd) = std::fs::read_dir(data.join("topics")) {
+        candidates.extend(rd.flatten().map(|e| e.path().join("board.json")));
+    }
     let mut out = Vec::new();
-    for e in rd.flatten() {
-        let p = e.path();
-        if !e.file_type().is_ok_and(|t| t.is_file()) {
+    for p in candidates {
+        // symlink_metadata: a link is not followed out of the data folder
+        if !std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
             continue;
         }
         let mut head = [0u8; 8];
@@ -534,6 +547,11 @@ pub fn restore(code: &str) -> Result<(), KeyError> {
     }
     let check_ok = std::fs::read(check_file())
         .is_ok_and(|b| open_with(&key, &b).is_ok_and(|p| p.as_slice() == CHECK_TEXT));
+    // no sealed data to test the code on: the check file is the only proof, so a code
+    // it does not take (a typo still decodes to some key) must not replace it
+    if !check_ok && sealed_files().is_empty() {
+        return Err(KeyError::WrongKey);
+    }
     if !check_ok {
         write_check(&key)?;
     }
@@ -637,6 +655,34 @@ pub fn set_test_key() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sealed_files_are_notes_and_boards_only() {
+        use std::fs;
+        let k = [5u8; 32];
+        let dir = std::env::temp_dir().join(format!("nero-notes-sealed-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(dir.join("notes")).unwrap();
+        fs::create_dir_all(dir.join("topics/trip/board")).unwrap();
+        let sealed = seal_with(&k, b"{}").unwrap();
+        // a board-only data folder still has something to test a code on
+        fs::write(dir.join("board.json"), &sealed).unwrap();
+        fs::write(dir.join("topics/trip/board.json"), &sealed).unwrap();
+        fs::write(dir.join("notes/a.json"), &sealed).unwrap();
+        // never opens under its own name: must not count, or it locks every start out
+        fs::write(dir.join("notes/b.json.damaged-20261219"), &sealed).unwrap();
+        fs::write(dir.join("notes/.a.json.tmp"), &sealed).unwrap();
+        fs::write(dir.join("topics/trip/board/x.png"), &sealed).unwrap();
+        let mut got: Vec<_> = sealed_files_in(&dir)
+            .iter()
+            .map(|p| p.strip_prefix(&dir).unwrap().to_string_lossy().into_owned())
+            .collect();
+        got.sort();
+        assert_eq!(
+            got,
+            ["board.json", "notes/a.json", "topics/trip/board.json"]
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn a_mistyped_recovery_code_is_said_apart() {
         let key = [9u8; 32];
