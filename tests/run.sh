@@ -9,4 +9,9 @@ echo "== test-loader-version"; gjs -m test-loader-version.mjs
 echo "== test-registry"; gjs -m test-registry.mjs
 echo "== test-notes-run"; t=$(mktemp -d); XDG_CONFIG_HOME="$t" gjs -m test-notes-run.mjs; rm -rf "$t"
 echo "== test-build-check"; ./test-build-check.sh
+# Read as a module from stdin: `node --check file.js` lets syntax errors in ES modules through.
+echo "== syntax of every .js file"
+git -C .. ls-files -z '*.js' | while IFS= read -r -d '' f; do
+    node --input-type=module --check < "../$f" || { echo "syntax error in $f"; exit 1; }
+done
 echo "all tests passed"
