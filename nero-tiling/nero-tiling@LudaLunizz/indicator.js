@@ -11,6 +11,7 @@ import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import { assistantLayout, layoutFor, withSelected, newLayout } from "./logic.js";
+import { connectorOf } from "./appmenu.js";
 
 export const Indicator = GObject.registerClass(
   class Indicator extends PanelMenu.Button {
@@ -41,7 +42,7 @@ export const Indicator = GObject.registerClass(
       const selected = settings.get_value("selected-layouts").deepUnpack();
       for (let mon = 0; mon < global.display.get_n_monitors(); mon++) {
         const g = global.display.get_monitor_geometry(mon);
-        const connector = Main.layoutManager.monitors[mon]?.connector ?? "";
+        const connector = connectorOf(mon); // layoutManager's monitors carry no connector
         const layouts = ext._layouts(mon);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(`Monitor ${mon + 1}${connector ? ` (${connector})` : ""}`));
         const current = layoutFor(layouts, selected, ws, mon);

@@ -22,7 +22,11 @@ MODE=install
 if [ "${1:-}" = --check ]; then MODE=check; shift; fi
 [ $# -eq 0 ] || [ "$MODE" = check ] || { echo "usage: core/build.sh [--check [DIR...]]" >&2; exit 2; }
 
-cargo build --release --locked --target wasm32-unknown-unknown -j "${NERO_JOBS:-9}"
+# panic messages carry the source path of each dependency: keep the builder's home
+# folder out of the shipped wasm (and the wasm the same on every machine)
+CARGO_DIR="${CARGO_HOME:-$HOME/.cargo}"
+RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$CARGO_DIR/registry/src=/cargo/registry/src" \
+  cargo build --release --locked --target wasm32-unknown-unknown -j "${NERO_JOBS:-9}"
 META="$(cargo metadata --format-version 1 --no-deps)"
 WASM="$(python3 -c 'import sys, json; print(json.load(sys.stdin)["target_directory"])' <<<"$META")/wasm32-unknown-unknown/release/nero_core.wasm"
 VERSION="$(python3 -c 'import sys, json; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "nero-core"))' <<<"$META")"

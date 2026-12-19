@@ -208,13 +208,28 @@ pub fn pick_chain(
     best
 }
 
-/// Group ids that run along this segment: shared by a tile on each side.
-fn segment_ids(tiles: &[Tile], seg: &Segment) -> Vec<f64> {
+/// Group ids that run along this segment: shared by a tile on each side, and every
+/// tile of the group has an edge on the chain's line. Without that last check the id
+/// of a crossing line both tiles also sit on would be taken for this line's.
+/// shortcut: a group whose tiles all touch both lines (a joined line through a 2x2
+/// grid) still counts for both; ids carry no orientation, store one if that matters.
+fn segment_ids(tiles: &[Tile], seg: &Segment, chain: &Chain) -> Vec<f64> {
+    let on_line = |t: &Tile| {
+        let (pos, len) = if chain.vertical {
+            (t.x, t.width)
+        } else {
+            (t.y, t.height)
+        };
+        near(pos, chain.c) || near(pos + len, chain.c)
+    };
     let mut ids = Vec::new();
     for &p in &seg.prev {
         for &n in &seg.next {
             for &g in &tiles[p].groups {
-                if tiles[n].groups.contains(&g) && !ids.contains(&g) {
+                if tiles[n].groups.contains(&g)
+                    && !ids.contains(&g)
+                    && tiles.iter().filter(|t| t.groups.contains(&g)).all(on_line)
+                {
                     ids.push(g);
                 }
             }
@@ -251,7 +266,7 @@ pub fn is_attached(tiles: &[Tile], chain: &Chain) -> bool {
     let all: Vec<Vec<f64>> = chain
         .segments
         .iter()
-        .map(|s| segment_ids(tiles, s))
+        .map(|s| segment_ids(tiles, s, chain))
         .collect();
     all[0].iter().any(|g| all.iter().all(|s| s.contains(g)))
 }
@@ -284,7 +299,7 @@ pub fn toggle_chain(tiles: &mut [Tile], chain: &Chain) -> Toggle {
     let members = chain_tiles(chain);
     let mut old: Vec<f64> = Vec::new();
     for s in &chain.segments {
-        for g in segment_ids(tiles, s) {
+        for g in segment_ids(tiles, s, chain) {
             if !old.contains(&g) {
                 old.push(g);
             }

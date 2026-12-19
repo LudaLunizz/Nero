@@ -72,6 +72,8 @@ export class Editor {
     if (this._flashTimer) GLib.Source.remove(this._flashTimer);
     this._flashTimer = 0;
     this._help = null;
+    // the next open starts clean: no drag of this layout's line, no label destroyed with the actor
+    this._drag = this._pointer = this._flashLabel = null;
     this._actor.destroy();
     this._actor = null;
   }

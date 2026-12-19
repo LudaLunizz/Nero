@@ -267,6 +267,30 @@ fn line_groups() {
 }
 
 #[test]
+fn a_crossing_lines_group_is_not_this_lines() {
+    let t = |x, y, width, height, groups: &[f64]| Tile {
+        x,
+        y,
+        width,
+        height,
+        groups: groups.to_vec(),
+    };
+    // v (1) is the line between the top two tiles; g (2) the line above the bottom one
+    let mut tiles = vec![
+        t(0.0, 0.0, 0.5, 0.5, &[1.0, 2.0]),
+        t(0.5, 0.0, 0.5, 0.5, &[1.0, 2.0]),
+        t(0.0, 0.5, 1.0, 0.5, &[2.0]),
+    ];
+    let before = tiles.clone();
+    let v = pick_chain(&tiles, 0.5, 0.25, 2560.0, 1440.0, 40.0).unwrap();
+    assert!(v.vertical);
+    assert!(!is_attached(&tiles, &v));
+    // a single piece with a single group: nothing to split, g stays whole
+    assert_eq!(toggle_chain(&mut tiles, &v), Toggle::Single);
+    assert_eq!(tiles, before);
+}
+
+#[test]
 fn toggle_chain_without_real_pieces_changes_nothing() {
     let mut t = l1();
     let before = t.clone();
