@@ -16,24 +16,13 @@ jobs:
         working-directory: core
         run: cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
       - run: core/build.sh
-      - run: ./tests/run.sh
-      - name: syntax of every Nero Tiling file
-        run: find nero-tiling -name '*.js' -print0 | xargs -0 -n1 node --check
+      - name: tests + syntax of every .js file (tests/run.sh)
+        run: ./tests/run.sh
       - run: glib-compile-schemas --strict --dry-run nero-tiling/nero-tiling@LudaLunizz/schemas
-      - run: node --check core/js/helpers.js
-      - run: node --check keep-onscreen/nero-keep-onscreen@LudaLunizz/extension.js
-      - run: node --check keep-onscreen/nero-keep-onscreen@LudaLunizz/prefs.js
       - run: glib-compile-schemas --strict --dry-run keep-onscreen/nero-keep-onscreen@LudaLunizz/schemas
-      - run: node --check nero-layout/nero-layout@LudaLunizz/extension.js
-      - run: node --check nero-layout/nero-layout@LudaLunizz/standby.js
-      - run: node --check nero-layout/nero-layout@LudaLunizz/prefs.js
       - run: glib-compile-schemas --strict --dry-run nero-layout/nero-layout@LudaLunizz/schemas
-      - run: node --check nero-workspaces/nero-workspaces@LudaLunizz/extension.js
-      - run: node --check nero-workspaces/nero-workspaces@LudaLunizz/prefs.js
-      - run: node --check nero-workspaces/nero-workspaces@LudaLunizz/scrollSpeed.js
       - run: lua5.4 tests/test-scroll-plugin.lua
       - run: glib-compile-schemas --strict --dry-run nero-workspaces/nero-workspaces@LudaLunizz/schemas
-      - run: node --check taskbar/nero-argos-split@LudaLunizz/extension.js
       - run: glib-compile-schemas --strict --dry-run taskbar/nero-argos-split@LudaLunizz/schemas
       - name: nero command (fmt, clippy, tests)
         working-directory: cli
@@ -47,5 +36,4 @@ jobs:
           packaging/build-packages.sh
           dpkg-deb --info dist/nero_*.deb && dpkg-deb --contents dist/nero_*.deb
           rpm -qpi dist/nero-*.rpm && rpm -qpl dist/nero-*.rpm
-      - run: find nero-notes -name '*.js' -print0 | xargs -0 -n1 node --check
       - run: glib-compile-schemas --strict --dry-run nero-notes/nero-notes@LudaLunizz/schemas

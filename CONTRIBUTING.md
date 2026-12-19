@@ -23,8 +23,7 @@ These are what CI runs (`.github/workflows/`):
 ```sh
 (cd core && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
 ./core/build.sh
-./tests/run.sh
-node --check keep-onscreen/nero-keep-onscreen@LudaLunizz/extension.js
+./tests/run.sh   # also checks the syntax of every .js file
 ```
 
 ## Conventions
