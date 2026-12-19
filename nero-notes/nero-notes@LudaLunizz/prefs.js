@@ -44,7 +44,7 @@ export default class NeroNotesPrefs extends ExtensionPreferences {
 
         const board = new Adw.PreferencesGroup({
             title: 'Board',
-            description: 'An endless canvas: paste or drop pictures, links and text on it, zoom with Ctrl + wheel. Shown and hidden with the notes by the eye.',
+            description: 'An endless canvas: paste or drop pictures, links and text on it, zoom with Ctrl + wheel. It stays open when the eye hides the notes; the Board switch in the right-click menu of the eye hides it.',
         });
         page.add(board);
         const boardOn = new Adw.SwitchRow({title: 'Board on'});

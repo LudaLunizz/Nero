@@ -3,9 +3,12 @@
 //! drop anything on it. Its own process (`nero-notes board-window`), saved like the
 //! notes: `board.json` and `board/<id>.png` in the data folder, encrypted.
 //!
-//! It shows and hides with the notes (the eye; also on its own from the eye's menu), and
+//! It stays open when the eye hides the notes (its own switch is in the eye's menu), and
 //! opens on the screen and workspace of the settings (`board`, `board_monitor`,
 //! `board_workspace` in settings.json). It is not in the taskbar.
+//!
+//! Columns: the window splits into equal parts (side by side or stacked), each showing
+//! a board of its own choice with its own view; the wheel scrolls the one under the mouse.
 //!
 //! Topics: besides the main board, named boards in `topics/<folder>/` (same files).
 //! Every item has a date (see `dated`); Sort lays a board out by date, Finish writes
@@ -42,15 +45,61 @@ pub struct Board {
     pub hidden: bool,
     /// A topic's name; empty on the main board.
     pub name: String,
-    /// Main board only: the folder of the topic that is open (None: the main board).
+    /// Main board only: the topic open in the first column (what older builds open).
     pub topic: Option<String>,
+    /// Main board only: the columns, all the same size, each showing a board.
+    pub panes: Vec<Pane>,
+    /// Main board only: the columns stacked as rows.
+    pub stacked: bool,
     /// Laid out by date; each item's own spot waits in `free`.
     pub sorted: bool,
+    /// By date top to bottom in one column, not left to right in rows.
+    pub sort_down: bool,
     /// Made into a PDF with Finish.
     pub finished: bool,
     /// Keys a newer build wrote, kept.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+/// One column of the board window.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Pane {
+    /// The topic's folder; None: the main board.
+    pub topic: Option<String>,
+    /// The part of that board in view here (None: where the board was last seen).
+    pub view: Option<[f32; 4]>,
+}
+
+/// At most this many columns: narrower ones have no room for their bar.
+const MAX_PANES: usize = 6;
+
+/// A board from before columns: one column, on the topic that was open.
+fn ensure_panes(b: &mut Board) {
+    if b.panes.is_empty() {
+        b.panes.push(Pane {
+            topic: b.topic.clone(),
+            view: None,
+        });
+    }
+}
+
+/// `n` parts of `r` of the same size, `gap` apart: side by side, or stacked.
+fn split(r: Rect, n: usize, stacked: bool, gap: f32) -> Vec<Rect> {
+    let n = n.max(1);
+    let whole = if stacked { r.height() } else { r.width() };
+    let len = (whole - gap * (n - 1) as f32) / n as f32;
+    (0..n)
+        .map(|k| {
+            let at = k as f32 * (len + gap);
+            if stacked {
+                Rect::from_min_size(r.min + Vec2::new(0.0, at), Vec2::new(r.width(), len))
+            } else {
+                Rect::from_min_size(r.min + Vec2::new(at, 0.0), Vec2::new(len, r.height()))
+            }
+        })
+        .collect()
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -242,6 +291,39 @@ fn load_picture(dir: &Path, id: &str) -> std::io::Result<egui::ColorImage> {
     Ok(egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()))
 }
 
+/// A picture on screen: being decoded, ready, or unreadable.
+#[derive(Clone)]
+enum Pic {
+    Loading,
+    Ready(egui::TextureHandle),
+    Missing,
+}
+
+/// Pictures are decrypted and decoded on a thread of their own, only once they come
+/// into view: a board full of photos opens and scrolls without stalls.
+struct Loader {
+    ask: std::sync::mpsc::Sender<(PathBuf, String)>,
+    got: std::sync::mpsc::Receiver<(String, std::io::Result<egui::ColorImage>)>,
+}
+
+impl Loader {
+    fn start(ctx: &egui::Context) -> Self {
+        let (ask, todo) = std::sync::mpsc::channel::<(PathBuf, String)>();
+        let (done, got) = std::sync::mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            for (dir, id) in todo {
+                let img = load_picture(&dir, &id);
+                if done.send((id, img)).is_err() {
+                    return; // the board is closing
+                }
+                ctx.request_repaint();
+            }
+        });
+        Self { ask, got }
+    }
+}
+
 fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..12].to_owned()
 }
@@ -323,7 +405,13 @@ pub fn run_board() -> eframe::Result {
             if let Some(dir) = sf.parent() {
                 crate::quit::watch_file(&cc.egui_ctx, dir, "settings.json");
             }
-            Ok(Box::new(BoardApp::new(board, lock, settings, hide_seen)))
+            Ok(Box::new(BoardApp::new(
+                &cc.egui_ctx,
+                board,
+                lock,
+                settings,
+                hide_seen,
+            )))
         }),
     )
 }
@@ -335,13 +423,14 @@ struct BoardApp {
     dirty_since: Option<Instant>,
     frames: u64,
     shown: bool,
-    textures: HashMap<String, Option<egui::TextureHandle>>,
+    textures: HashMap<String, Pic>,
+    loader: Loader,
     hide_seen: Option<std::time::SystemTime>,
     settings: store::BoardSettings,
     settings_seen: Option<std::time::SystemTime>,
     info: Option<(String, Instant)>,
-    /// A text card made just now: its text takes the keyboard.
-    focus: Option<String>,
+    /// A text card made just now (column, id): its text takes the keyboard.
+    focus: Option<(usize, String)>,
     /// Where new things go: the pointer on the canvas, else the middle of the view.
     drop_at: Pos2,
     /// Closing for a hide, a stop or a reopen: saved, nothing more to do.
@@ -349,30 +438,33 @@ struct BoardApp {
     clipboard: Option<arboard::Clipboard>,
     /// What the last click pasted: a stray click does not paste it twice.
     clicked_last: Option<u64>,
-    /// A click on empty canvas, pasted once it is clearly not a double-click.
-    click_at: Option<(Instant, Pos2)>,
+    /// A click on empty canvas (and its column), pasted once it is clearly not a double-click.
+    click_at: Option<(Instant, Pos2, usize)>,
     /// The mouse went down while a card had the keyboard: that click only ends typing.
     pressed_typing: bool,
-    /// The open topic; None: the main board (`board` itself).
-    topic: Option<Topic>,
+    /// The topics some column shows, by folder (the main board is `board` itself).
+    open: HashMap<String, Topic>,
+    /// The column being drawn or acted on: `cur()` is its board.
+    at: usize,
+    /// The column under the mouse last: pastes and drops go there.
+    active: usize,
     /// Every topic: folder, name, finished.
     topics: Vec<(String, String, bool)>,
-    /// The name being typed for a new topic.
-    naming: Option<String>,
+    /// The name being typed for a new topic, and the column it is for.
+    naming: Option<(usize, String)>,
     /// A Finish under way: its result.
     export: Option<std::sync::mpsc::Receiver<String>>,
 }
 
+/// A topic board, and what of it is on disk.
 struct Topic {
-    folder: String,
     board: Board,
     saved: Board,
 }
 
-fn load_topic(folder: String) -> Topic {
-    let board: Board = store::load_json(&topics_dir().join(&folder).join("board.json"));
+fn load_topic(folder: &str) -> Topic {
+    let board: Board = store::load_json(&topics_dir().join(folder).join("board.json"));
     Topic {
-        folder,
         saved: board.clone(),
         board,
     }
@@ -430,8 +522,9 @@ fn topic_folder(name: &str) -> String {
         .unwrap_or(base)
 }
 
-/// Sorted by date (undated last), left to right in rows.
-fn lay_out_by_date(items: &mut [Item]) {
+/// Sorted by date (undated last): left to right in rows, or (`down`) top to bottom in
+/// one column.
+fn lay_out_by_date(items: &mut [Item], down: bool) {
     const ROW: f32 = 2000.0;
     const GAP: f32 = 30.0;
     let mut order: Vec<usize> = (0..items.len()).collect();
@@ -442,6 +535,11 @@ fn lay_out_by_date(items: &mut [Item]) {
     let (mut x, mut y, mut row_h) = (0.0_f32, 0.0_f32, 0.0_f32);
     for i in order {
         let it = &mut items[i];
+        if down {
+            it.pos = [0.0, y];
+            y += it.size[1] + GAP;
+            continue;
+        }
         if x > 0.0 && x + it.size[0] > ROW {
             x = 0.0;
             y += row_h + GAP;
@@ -558,17 +656,24 @@ fn settings_time() -> Option<std::time::SystemTime> {
 
 impl BoardApp {
     fn new(
-        board: Board,
+        ctx: &egui::Context,
+        mut board: Board,
         lock: File,
         settings: store::BoardSettings,
         hide_seen: Option<std::time::SystemTime>,
     ) -> Self {
-        // back on the topic that was open, if it is still there
-        let topic = board
-            .topic
-            .clone()
-            .filter(|f| topics_dir().join(f).join("board.json").exists())
-            .map(load_topic);
+        ensure_panes(&mut board);
+        // each column back on its topic, if that is still there
+        let mut open = HashMap::new();
+        for p in &mut board.panes {
+            match &p.topic {
+                Some(f) if topics_dir().join(f).join("board.json").exists() => {
+                    open.entry(f.clone()).or_insert_with(|| load_topic(f));
+                }
+                Some(_) => *p = Pane::default(),
+                None => {}
+            }
+        }
         Self {
             saved: board.clone(),
             board,
@@ -577,6 +682,7 @@ impl BoardApp {
             frames: 0,
             shown: false,
             textures: HashMap::new(),
+            loader: Loader::start(ctx),
             hide_seen,
             settings,
             settings_seen: settings_time(),
@@ -588,46 +694,93 @@ impl BoardApp {
             clicked_last: None,
             click_at: None,
             pressed_typing: false,
-            topic,
+            open,
+            at: 0,
+            active: 0,
             topics: list_topics(),
             naming: None,
             export: None,
         }
     }
 
-    /// The board on screen: the open topic, else the main board.
+    /// The board in column `at`: its topic, else the main board.
     fn cur(&mut self) -> &mut Board {
-        match &mut self.topic {
-            Some(t) => &mut t.board,
+        match &self.board.panes[self.at].topic {
+            Some(f) => {
+                &mut self
+                    .open
+                    .get_mut(f)
+                    .expect("a column's topic is loaded")
+                    .board
+            }
             None => &mut self.board,
         }
     }
 
     fn cur_ref(&self) -> &Board {
-        self.topic.as_ref().map_or(&self.board, |t| &t.board)
+        match &self.board.panes[self.at].topic {
+            Some(f) => &self.open[f].board,
+            None => &self.board,
+        }
     }
 
-    /// The folder of the board on screen.
+    /// The folder of the board in column `at`.
     fn dir(&self) -> PathBuf {
-        self.topic
+        self.board.panes[self.at]
+            .topic
             .as_ref()
-            .map_or_else(store::data_dir, |t| topics_dir().join(&t.folder))
+            .map_or_else(store::data_dir, |f| topics_dir().join(f))
     }
 
     fn dirty(&self) -> bool {
-        self.board != self.saved || self.topic.as_ref().is_some_and(|t| t.board != t.saved)
+        self.board != self.saved || self.open.values().any(|t| t.board != t.saved)
     }
 
-    /// Open topic `folder` (None: the main board).
+    /// Show topic `folder` (None: the main board) in column `at`.
     fn switch(&mut self, folder: Option<String>) {
-        // a failed save keeps this board open: switching would drop its unsaved edits
+        // a failed save keeps the boards open: switching would drop their unsaved edits
         if !self.save_now() {
             return;
         }
-        self.topic = folder.map(load_topic);
-        self.board.topic = self.topic.as_ref().map(|t| t.folder.clone());
-        self.textures.clear();
+        if let Some(f) = &folder {
+            self.open.entry(f.clone()).or_insert_with(|| load_topic(f));
+        }
+        // the view the board was last seen with
+        self.board.panes[self.at] = Pane {
+            topic: folder,
+            view: None,
+        };
+        self.forget_unshown();
         self.save_now();
+    }
+
+    /// Split the window into `n` columns (or rows); new ones show the main board.
+    fn set_panes(&mut self, n: usize, stacked: bool) {
+        if !self.save_now() {
+            return;
+        }
+        self.board
+            .panes
+            .resize(n.clamp(1, MAX_PANES), Pane::default());
+        self.board.stacked = stacked;
+        self.forget_unshown();
+        self.save_now();
+    }
+
+    /// Topics no column shows any more are let go (saved already), and their pictures.
+    fn forget_unshown(&mut self) {
+        let n = self.board.panes.len();
+        self.active = self.active.min(n - 1);
+        self.at = self.at.min(n - 1);
+        self.board.topic = self.board.panes[0].topic.clone();
+        let shown: Vec<String> = self
+            .board
+            .panes
+            .iter()
+            .filter_map(|p| p.topic.clone())
+            .collect();
+        self.open.retain(|f, _| shown.contains(f));
+        self.textures.clear();
     }
 
     fn new_topic(&mut self, name: &str) {
@@ -658,9 +811,23 @@ impl BoardApp {
             }
         }
         if b.sorted {
-            lay_out_by_date(&mut b.items);
+            lay_out_by_date(&mut b.items, b.sort_down);
         }
-        b.view = None;
+        self.show_all();
+    }
+
+    /// By date in rows, or top to bottom.
+    fn set_sort_down(&mut self, down: bool) {
+        let b = self.cur();
+        b.sort_down = down;
+        lay_out_by_date(&mut b.items, down);
+        self.show_all();
+    }
+
+    /// Column `at` shows the whole of its board.
+    fn show_all(&mut self) {
+        self.cur().view = None;
+        self.board.panes[self.at].view = None;
     }
 
     /// Finish: the board by date as HTML, then the PDF from it in the background.
@@ -753,20 +920,28 @@ impl BoardApp {
         }
     }
 
+    /// Every board that changed, on disk.
     fn save_now(&mut self) -> bool {
         if self.lock.is_none() {
             return true;
         }
-        let topic = match &self.topic {
-            Some(t) => store::save_json(&topics_dir().join(&t.folder).join("board.json"), &t.board),
-            None => Ok(()),
-        };
-        match topic.and_then(|()| store::save_json(&board_path(), &self.board)) {
-            Ok(()) => {
-                self.saved = self.board.clone();
-                if let Some(t) = &mut self.topic {
-                    t.saved = t.board.clone();
+        let mut done = Ok(());
+        for (f, t) in &mut self.open {
+            if t.board != t.saved {
+                match store::save_json(&topics_dir().join(f).join("board.json"), &t.board) {
+                    Ok(()) => t.saved = t.board.clone(),
+                    Err(e) => done = Err(e),
                 }
+            }
+        }
+        if self.board != self.saved {
+            match store::save_json(&board_path(), &self.board) {
+                Ok(()) => self.saved = self.board.clone(),
+                Err(e) => done = Err(e),
+            }
+        }
+        match done {
+            Ok(()) => {
                 self.dirty_since = None;
                 true
             }
@@ -864,7 +1039,7 @@ impl BoardApp {
     ) {
         let id = id.unwrap_or_else(new_id);
         if matches!(what, What::Text { .. }) {
-            self.focus = Some(id.clone());
+            self.focus = Some((self.at, id.clone()));
         }
         let pos = [self.drop_at.x - size[0] / 2.0, self.drop_at.y - 12.0];
         let (date, from) = date.unwrap_or_else(|| (dated::now(), "pasted"));
@@ -880,7 +1055,7 @@ impl BoardApp {
             free: b.sorted.then_some(pos),
         });
         if b.sorted {
-            lay_out_by_date(&mut b.items);
+            lay_out_by_date(&mut b.items, b.sort_down);
         }
         self.drop_at += Vec2::splat(24.0);
         // every addition on disk at once, not after the 0.4 s typing pause
@@ -958,8 +1133,10 @@ impl BoardApp {
         }
     }
 
-    /// Ctrl+V and dropped files. Text pasted into a card stays there.
+    /// Ctrl+V and dropped files, into the column under the mouse. Text pasted into a
+    /// card stays there.
     fn take_input(&mut self, ctx: &egui::Context) {
+        self.at = self.active;
         let typing = ctx.memory(|m| m.focused().is_some());
         let (events, dropped, pressed) = ctx.input(|i| {
             (
@@ -1019,13 +1196,15 @@ impl BoardApp {
         }
     }
 
-    /// The topic list, and the name field of a new topic.
-    fn topic_picker(&mut self, ui: &mut egui::Ui) {
-        if let Some(name) = &mut self.naming {
+    /// The topic list of column `at`, and the name field of a new topic.
+    fn topic_picker(&mut self, ui: &mut egui::Ui, width: f32) {
+        if let Some((k, name)) = &mut self.naming
+            && *k == self.at
+        {
             let t = ui.add(
                 egui::TextEdit::singleline(name)
                     .hint_text("Topic name")
-                    .desired_width(160.0),
+                    .desired_width(width - 10.0),
             );
             // the field keeps the keyboard until the topic is made or cancelled
             t.request_focus();
@@ -1041,40 +1220,43 @@ impl BoardApp {
             }
             return;
         }
-        let shown = match &self.topic {
-            Some(t) => format!(
-                "{}{}",
-                t.board.name,
-                if t.board.finished { " ✓" } else { "" }
-            ),
+        let here = self.board.panes[self.at].topic.clone();
+        let b = self.cur_ref();
+        let shown = match &here {
+            Some(_) => format!("{}{}", b.name, if b.finished { " ✔" } else { "" }),
             None => "Board".to_owned(),
         };
         let mut pick: Option<Option<String>> = None;
+        let mut naming = false;
         egui::ComboBox::from_id_salt("board-topic")
             .selected_text(RichText::new(shown).strong())
-            .width(170.0)
+            .width(width)
             .show_ui(ui, |ui| {
-                if ui.selectable_label(self.topic.is_none(), "Board").clicked() {
+                if ui.selectable_label(here.is_none(), "Board").clicked() {
                     pick = Some(None);
                 }
                 for (folder, name, done) in &self.topics {
-                    let on = self.topic.as_ref().is_some_and(|t| &t.folder == folder);
-                    let label = format!("{name}{}", if *done { " ✓" } else { "" });
+                    let on = here.as_ref() == Some(folder);
+                    let label = format!("{name}{}", if *done { " ✔" } else { "" });
                     if ui.selectable_label(on, label).clicked() {
                         pick = Some(Some(folder.clone()));
                     }
                 }
                 ui.separator();
-                if ui.button("+ New topic…").clicked() {
-                    self.naming = Some(String::new());
-                }
+                naming = ui.button("+ New topic…").clicked();
             });
+        if naming {
+            self.naming = Some((self.at, String::new()));
+        }
         if let Some(p) = pick {
             self.switch(p);
         }
     }
 
-    fn header(&mut self, ui: &mut egui::Ui) {
+    /// The bar of column `at`; `corner`: the one at the top right, which also has the
+    /// window's own buttons. A new split picked there.
+    fn header(&mut self, ui: &mut egui::Ui, corner: bool) -> Option<(usize, bool)> {
+        let mut resize = None;
         egui::Panel::top("board-header")
             .exact_size(30.0)
             .show_separator_line(false)
@@ -1084,46 +1266,39 @@ impl BoardApp {
                     .inner_margin(egui::Margin::symmetric(6, 2)),
             )
             .show(ui, |ui| {
+                // a narrow column: icons only; a very narrow one: its actions in a menu
+                let w = ui.available_width();
+                let (narrow, tight) = (w < 640.0, w < 420.0);
                 ui.horizontal_centered(|ui| {
-                    self.topic_picker(ui);
-                    if icon(ui, "+", "New text card").clicked() {
-                        let now = Some((dated::now(), "made"));
-                        self.add(What::Text { text: String::new(), color: 0 }, [240.0, 160.0], None, now);
-                    }
-                    if icon(ui, "🏠", "Show everything").clicked() {
-                        self.cur().view = None;
-                    }
-                    let sorted = self.cur_ref().sorted;
-                    if ui
-                        .selectable_label(sorted, RichText::new("📅 By date").size(13.0))
-                        .on_hover_text(if sorted { "Back to your own layout" } else { "Lay everything out by date (your own layout is kept)" })
-                        .clicked()
-                    {
-                        self.toggle_sorted();
-                    }
-                    let busy = self.export.is_some();
-                    if ui
-                        .add_enabled(!busy, egui::Button::new(RichText::new("📄 Finish: PDF").size(13.0)).frame(false))
-                        .on_hover_text("Everything by date into a PDF, in Documents/Nero topics")
-                        .clicked()
-                    {
-                        self.finish(ui.ctx());
+                    self.topic_picker(ui, if tight { 80.0 } else if narrow { 110.0 } else { 170.0 });
+                    if tight {
+                        ui.menu_button(RichText::new("…").size(15.0), |ui| self.actions(ui, false, true))
+                            .response
+                            .on_hover_text("New card, show everything, by date, PDF");
+                    } else {
+                        self.actions(ui, narrow, false);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icon(ui, "—", "Hide (the eye in the top bar brings it back)").clicked() {
-                            self.close(ui.ctx(), /* hidden = */ true);
+                        if corner {
+                            if icon(ui, "—", "Hide (the Board switch in the eye's menu brings it back)").clicked() {
+                                self.close(ui.ctx(), /* hidden = */ true);
+                            }
+                            resize = self.split_picker(ui, narrow);
                         }
                         let rest = ui.available_rect_before_wrap();
                         let drag = ui.allocate_rect(rest, Sense::click_and_drag());
-                        ui.put(
-                            rest,
-                            egui::Label::new(
-                                RichText::new("click: paste there · Ctrl+V or drop: pictures, files, links, text · double-click: text card · drag: pan · Ctrl+wheel: zoom")
-                                    .small()
-                                    .color(Color32::from_gray(150)),
-                            )
-                            .selectable(false),
-                        );
+                        if corner && !narrow {
+                            ui.put(
+                                rest,
+                                egui::Label::new(
+                                    RichText::new("click: paste there · Ctrl+V or drop: pictures, files, links, text · double-click: text card · drag: pan · wheel: scroll · Ctrl+wheel: zoom")
+                                        .small()
+                                        .color(Color32::from_gray(150)),
+                                )
+                                .truncate()
+                                .selectable(false),
+                            );
+                        }
                         if drag.drag_started() {
                             ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
                         }
@@ -1133,6 +1308,154 @@ impl BoardApp {
                     });
                 });
             });
+        resize
+    }
+
+    /// New card, show everything, by date (and which way), Finish: as icons (`short`),
+    /// with words, or as the items of a menu (`menu`), which closes after a pick.
+    fn actions(&mut self, ui: &mut egui::Ui, short: bool, menu: bool) {
+        let words = |icon: &str, text: &str| {
+            if menu {
+                format!("{icon} {text}")
+            } else {
+                icon.to_owned()
+            }
+        };
+        let mut picked = false;
+        if icon(ui, &words("+", "New text card"), "New text card").clicked() {
+            let now = Some((dated::now(), "made"));
+            self.add(
+                What::Text {
+                    text: String::new(),
+                    color: 0,
+                },
+                [240.0, 160.0],
+                None,
+                now,
+            );
+            picked = true;
+        }
+        if icon(ui, &words("🏠", "Show everything"), "Show everything").clicked() {
+            self.show_all();
+            picked = true;
+        }
+        let (sorted, down) = (self.cur_ref().sorted, self.cur_ref().sort_down);
+        if ui
+            .selectable_label(
+                sorted,
+                RichText::new(if short { "📅" } else { "📅 By date" }).size(13.0),
+            )
+            .on_hover_text(if sorted {
+                "Back to your own layout"
+            } else {
+                "Lay everything out by date (your own layout is kept)"
+            })
+            .clicked()
+        {
+            self.toggle_sorted();
+            picked = true;
+        }
+        let (way, tip) = if down {
+            (
+                words("⬇", "Top to bottom"),
+                "By date top to bottom; click: in rows",
+            )
+        } else {
+            (
+                words("➡", "In rows"),
+                "By date in rows; click: top to bottom",
+            )
+        };
+        if sorted && icon(ui, &way, tip).clicked() {
+            self.set_sort_down(!down);
+            picked = true;
+        }
+        let busy = self.export.is_some();
+        if ui
+            .add_enabled(
+                !busy,
+                egui::Button::new(
+                    RichText::new(if short { "📄" } else { "📄 Finish: PDF" }).size(13.0),
+                )
+                .frame(false),
+            )
+            .on_hover_text("Everything by date into a PDF, in Documents/Nero topics")
+            .clicked()
+        {
+            self.finish(ui.ctx());
+            picked = true;
+        }
+        if menu && picked {
+            ui.close();
+        }
+    }
+
+    /// How many columns, and side by side or stacked: the one picked.
+    fn split_picker(&mut self, ui: &mut egui::Ui, short: bool) -> Option<(usize, bool)> {
+        let (n, stacked) = (self.board.panes.len(), self.board.stacked);
+        let what = |k: usize, stacked: bool| match (k, stacked) {
+            (1, _) => "1 board".to_owned(),
+            (k, false) => format!("{k} columns"),
+            (k, true) => format!("{k} rows"),
+        };
+        let mut pick = None;
+        egui::ComboBox::from_id_salt("board-split")
+            .selected_text(if short { n.to_string() } else { what(n, stacked) })
+            .width(if short { 30.0 } else { 90.0 })
+            .show_ui(ui, |ui| {
+                for k in 1..=MAX_PANES {
+                    if ui.selectable_label(k == n, what(k, stacked)).clicked() {
+                        pick = Some((k, stacked));
+                    }
+                }
+                ui.separator();
+                if ui.selectable_label(!stacked, "Side by side").clicked() {
+                    pick = Some((n, false));
+                }
+                if ui.selectable_label(stacked, "Stacked").clicked() {
+                    pick = Some((n, true));
+                }
+            })
+            .response
+            .on_hover_text("Split the board: each part shows its own topic; the wheel scrolls the one under the mouse");
+        pick
+    }
+
+    /// Every column: its bar and its canvas, all the same size, a line between them.
+    fn panes(&mut self, ui: &mut egui::Ui) {
+        let all = ui.available_rect_before_wrap();
+        let n = self.board.panes.len();
+        let rects = split(all, n, self.board.stacked, 2.0);
+        if let Some(k) = ui
+            .ctx()
+            .pointer_hover_pos()
+            .and_then(|p| rects.iter().position(|r| r.contains(p)))
+        {
+            self.active = k;
+        }
+        // shows in the gaps: the line between the columns
+        ui.painter()
+            .rect_filled(all, CornerRadius::ZERO, Color32::from_gray(70));
+        // the top right one has the window's buttons
+        let corner = if self.board.stacked { 0 } else { n - 1 };
+        // the columns change once all of them are drawn
+        let mut resize = None;
+        for (k, r) in rects.into_iter().enumerate() {
+            self.at = k;
+            ui.scope_builder(
+                egui::UiBuilder::new()
+                    .id_salt(("board-pane", k))
+                    .max_rect(r),
+                |ui| {
+                    resize = resize.or(self.header(ui, k == corner));
+                    self.canvas(ui);
+                },
+            );
+        }
+        if let Some((k, s)) = resize {
+            self.set_panes(k, s);
+        }
+        self.at = self.active;
     }
 
     fn canvas(&mut self, ui: &mut egui::Ui) {
@@ -1140,7 +1463,8 @@ impl BoardApp {
             .frame(egui::Frame::new().fill(Color32::from_gray(24)))
             .show(ui, |ui| {
                 let outer = ui.available_rect_before_wrap();
-                let mut view = match self.cur_ref().view {
+                let here = self.at == self.active;
+                let mut view = match self.board.panes[self.at].view.or(self.cur_ref().view) {
                     Some(v) => Rect::from_min_max(Pos2::new(v[0], v[1]), Pos2::new(v[2], v[3])),
                     None => self.fit_all(outer.size()),
                 };
@@ -1153,14 +1477,27 @@ impl BoardApp {
                 let resp = scene.show(ui, &mut view, |ui| {
                     let from_global = ui.ctx().layer_transform_from_global(ui.layer_id());
                     let to_scene = |p: Pos2| from_global.map_or(p, |t| t * p);
-                    self.drop_at = ui
-                        .ctx()
-                        .pointer_hover_pos()
-                        .filter(|p| outer.contains(*p))
-                        .map_or_else(|| to_scene(outer.center()), to_scene);
+                    if here {
+                        self.drop_at = ui
+                            .ctx()
+                            .pointer_hover_pos()
+                            .filter(|p| outer.contains(*p))
+                            .map_or_else(|| to_scene(outer.center()), to_scene);
+                    }
                     grid(ui, to_scene(outer.min), to_scene(outer.max));
+                    // only the cards in view (and one held by the mouse) are laid out and drawn
+                    let seen = ui.clip_rect().expand(40.0);
                     let mut redated = false;
                     for i in 0..self.cur_ref().items.len() {
+                        let it = &self.cur_ref().items[i];
+                        let r = Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size));
+                        let id = card_id(self.at, &it.id);
+                        if !seen.intersects(r)
+                            && !ui.ctx().is_being_dragged(id.with("bar"))
+                            && !ui.ctx().is_being_dragged(id.with("grip"))
+                        {
+                            continue;
+                        }
                         match self.item_ui(ui, i) {
                             ItemAct::None => {}
                             ItemAct::Delete => deleted = Some(i),
@@ -1169,7 +1506,8 @@ impl BoardApp {
                         }
                     }
                     if redated && self.cur_ref().sorted {
-                        lay_out_by_date(&mut self.cur().items);
+                        let b = self.cur();
+                        lay_out_by_date(&mut b.items, b.sort_down);
                     }
                 });
                 let on_item = |p: Pos2| {
@@ -1178,7 +1516,7 @@ impl BoardApp {
                     })
                 };
                 if resp.response.clicked() && !self.pressed_typing && !on_item(self.drop_at) {
-                    self.click_at = Some((Instant::now(), self.drop_at));
+                    self.click_at = Some((Instant::now(), self.drop_at, self.at));
                 }
                 if resp.response.double_clicked() {
                     self.click_at = None;
@@ -1215,7 +1553,10 @@ impl BoardApp {
                         }
                     }
                 }
-                self.cur().view = Some([view.min.x, view.min.y, view.max.x, view.max.y]);
+                // this column's view; the board keeps it too, to open there next time
+                let v = Some([view.min.x, view.min.y, view.max.x, view.max.y]);
+                self.board.panes[self.at].view = v;
+                self.cur().view = v;
             });
     }
 
@@ -1237,14 +1578,18 @@ impl BoardApp {
         const BAR: f32 = 18.0;
         let mut act = ItemAct::None;
         let dir = self.dir();
+        let at = self.at;
         let item_id = self.cur_ref().items[i].id.clone();
         let tex = match &self.cur_ref().items[i].what {
-            What::Image => Some(self.texture(ui.ctx(), &item_id)),
+            What::Image => Some(self.texture(&item_id)),
             _ => None,
         };
-        let focus = self.focus.take_if(|f| *f == item_id).is_some();
+        let focus = self
+            .focus
+            .take_if(|(k, f)| *k == at && *f == item_id)
+            .is_some();
         let it = &mut self.cur().items[i];
-        let id = egui::Id::unique(("board-item", &it.id));
+        let id = card_id(at, &it.id);
         let rect = Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size));
         let (paper, header) = match &it.what {
             What::Text { color, .. } => theme::NOTE_COLORS[color % theme::NOTE_COLORS.len()],
@@ -1417,11 +1762,12 @@ impl BoardApp {
                     open_copy(&file_path(&dir, &it.id), name);
                 }
             }
-            What::Image => match tex.flatten() {
-                Some(t) => {
+            What::Image => match tex {
+                Some(Pic::Ready(t)) => {
                     ui.put(body, egui::Image::new(&t).fit_to_exact_size(body.size()));
                 }
-                None => {
+                Some(Pic::Loading) => {}
+                _ => {
                     ui.put(body, egui::Label::new("⚠ picture missing"));
                 }
             },
@@ -1460,21 +1806,36 @@ impl BoardApp {
         act
     }
 
-    /// The picture of item `id` (loaded once; None when it cannot be read).
-    fn texture(&mut self, ctx: &egui::Context, id: &str) -> Option<egui::TextureHandle> {
-        // shortcut: every picture is decoded at the first frame; load only the ones in view if a big board opens slowly
+    /// The picture of item `id`: asked of the loader the first time it is in view.
+    fn texture(&mut self, id: &str) -> Pic {
         let dir = self.dir();
         self.textures
             .entry(id.to_owned())
-            .or_insert_with(|| match load_picture(&dir, id) {
-                Ok(img) => Some(ctx.load_texture(id, img, egui::TextureOptions::LINEAR)),
-                Err(e) => {
-                    eprintln!("nero-notes: board picture {id}: {e}");
-                    None
-                }
+            .or_insert_with(|| match self.loader.ask.send((dir, id.to_owned())) {
+                Ok(()) => Pic::Loading,
+                Err(_) => Pic::Missing, // the loader thread is gone
             })
             .clone()
     }
+
+    /// Pictures the loader has decoded, onto the graphics card.
+    fn take_pictures(&mut self, ctx: &egui::Context) {
+        while let Ok((id, img)) = self.loader.got.try_recv() {
+            let pic = match img {
+                Ok(img) => Pic::Ready(ctx.load_texture(&id, img, egui::TextureOptions::LINEAR)),
+                Err(e) => {
+                    eprintln!("nero-notes: board picture {id}: {e}");
+                    Pic::Missing
+                }
+            };
+            self.textures.insert(id, pic);
+        }
+    }
+}
+
+/// The egui id of a card in column `at`: the same card can be in two columns.
+fn card_id(at: usize, id: &str) -> egui::Id {
+    egui::Id::unique(("board-item", at, id))
 }
 
 enum ItemAct {
@@ -1507,8 +1868,10 @@ fn open_copy(stored: &Path, name: &str) {
 }
 
 /// Dots every 50 canvas points, or 250, 1250, ... when zoomed out, so they stay apart.
+/// One mesh of small squares: thousands of circle shapes cost a frame dearly.
 fn grid(ui: &egui::Ui, min: Pos2, max: Pos2) {
-    let span = (max.x - min.x).max(1.0);
+    // the longer side: a tall narrow column gets no more dots than a wide one
+    let span = (max.x - min.x).max(max.y - min.y).max(1.0);
     let mut step = 50.0_f32;
     while span / step > 80.0 {
         step *= 5.0;
@@ -1516,17 +1879,19 @@ fn grid(ui: &egui::Ui, min: Pos2, max: Pos2) {
     while span / step < 16.0 && step > 1.0 {
         step /= 5.0;
     }
-    let r = span / 1200.0;
+    let dot = Vec2::splat(span / 700.0);
     let c = Color32::from_gray(60);
+    let mut mesh = egui::Mesh::default();
     let mut x = (min.x / step).floor() * step;
     while x <= max.x {
         let mut y = (min.y / step).floor() * step;
         while y <= max.y {
-            ui.painter().circle_filled(Pos2::new(x, y), r, c);
+            mesh.add_colored_rect(Rect::from_center_size(Pos2::new(x, y), dot), c);
             y += step;
         }
         x += step;
     }
+    ui.painter().add(egui::Shape::mesh(mesh));
 }
 
 fn open(url: &str) {
@@ -1601,6 +1966,7 @@ impl eframe::App for BoardApp {
         }
         self.track_window(&ctx);
         self.take_input(&ctx);
+        self.take_pictures(&ctx);
         if let Some(rx) = &self.export {
             let msg = match rx.try_recv() {
                 Ok(msg) => Some(msg),
@@ -1615,7 +1981,6 @@ impl eframe::App for BoardApp {
                 self.info = Some((msg, Instant::now()));
             }
         }
-        self.header(ui);
         if let Some((m, at)) = &self.info {
             // the PDF path stays up longer: it is the thing to read
             if at.elapsed() > Duration::from_secs(if m.starts_with('✓') { 30 } else { 8 }) {
@@ -1633,12 +1998,17 @@ impl eframe::App for BoardApp {
                 ctx.request_repaint_after(Duration::from_secs(1));
             }
         }
-        self.canvas(ui);
-        if let Some((t, at)) = self.click_at {
+        self.panes(ui);
+        if let Some((t, at, pane)) = self.click_at {
             let wait = ctx.options(|o| o.input_options.max_double_click_delay) as f32 + 0.05;
             if t.elapsed().as_secs_f32() >= wait {
                 self.click_at = None;
-                self.paste_clipboard(at);
+                // into the column clicked, if it is still there
+                if pane < self.board.panes.len() {
+                    self.at = pane;
+                    self.paste_clipboard(at);
+                    self.at = self.active;
+                }
             } else {
                 ctx.request_repaint_after(Duration::from_millis(50));
             }
@@ -1662,8 +2032,11 @@ impl eframe::App for BoardApp {
             return;
         }
         if self.dirty() {
-            let since = *self.dirty_since.get_or_insert_with(Instant::now);
-            if since.elapsed() >= Duration::from_millis(400) {
+            let since = self.dirty_since.get_or_insert_with(Instant::now).elapsed();
+            // not while a mouse button is held or the wheel turns: a save waits on the
+            // disk (10-25 ms), which there drops frames; at most 5 s late
+            let busy = ctx.input(|i| i.pointer.any_down() || i.time_since_last_scroll() < 0.4);
+            if since >= Duration::from_millis(400) && (!busy || since >= Duration::from_secs(5)) {
                 self.save_now();
             } else {
                 ctx.request_repaint_after(Duration::from_millis(450));
@@ -1767,6 +2140,15 @@ mod tests {
             name: "Trip".into(),
             topic: Some("Trip".into()),
             sorted: true,
+            sort_down: true,
+            panes: vec![
+                Pane {
+                    topic: Some("Trip".into()),
+                    view: Some([0.0, 0.0, 5.0, 5.0]),
+                },
+                Pane::default(),
+            ],
+            stacked: true,
             ..Default::default()
         };
         let back: Board = serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
@@ -1778,6 +2160,52 @@ mod tests {
         .unwrap();
         assert_eq!(old.items[0].date, "");
         assert!(old.topic.is_none() && !old.sorted);
+        // one from before columns: one column, on the topic that was open
+        let mut old: Board = serde_json::from_str(r#"{"items":[],"topic":"trip"}"#).unwrap();
+        assert!(old.panes.is_empty() && !old.stacked && !old.sort_down);
+        ensure_panes(&mut old);
+        assert_eq!(
+            old.panes,
+            vec![Pane {
+                topic: Some("trip".into()),
+                view: None
+            }]
+        );
+        ensure_panes(&mut old);
+        assert_eq!(old.panes.len(), 1, "set up once");
+    }
+
+    #[test]
+    fn columns_and_rows_are_the_same_size() {
+        let r = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(1000.0, 600.0));
+        for n in 1..=MAX_PANES {
+            for stacked in [false, true] {
+                let parts = split(r, n, stacked, 2.0);
+                assert_eq!(parts.len(), n);
+                for p in &parts {
+                    assert!(
+                        (p.size() - parts[0].size()).length() < 0.01,
+                        "{n} {stacked}"
+                    );
+                }
+                // they fill the whole rect, 2 apart
+                assert_eq!(parts[0].min, r.min);
+                assert!((parts[n - 1].max - r.max).length() < 0.01);
+                if stacked {
+                    assert_eq!(parts[0].width(), r.width());
+                } else {
+                    assert_eq!(parts[0].height(), r.height());
+                }
+                for w in parts.windows(2) {
+                    let gap = if stacked {
+                        w[1].min.y - w[0].max.y
+                    } else {
+                        w[1].min.x - w[0].max.x
+                    };
+                    assert!((gap - 2.0).abs() < 0.01);
+                }
+            }
+        }
     }
 
     fn item(id: &str, date: &str, w: f32) -> Item {
@@ -1803,12 +2231,18 @@ mod tests {
             item("early", "2024-01-01 09:00", 900.0),
             item("mid", "2025-06-01 12:00", 900.0),
         ];
-        lay_out_by_date(&mut v);
-        let at = |id: &str| v.iter().find(|i| i.id == id).unwrap().pos;
-        assert_eq!(at("early"), [0.0, 0.0]);
-        assert_eq!(at("mid"), [930.0, 0.0]);
-        assert_eq!(at("late"), [0.0, 130.0]); // the row is full: next row
-        assert_eq!(at("none"), [930.0, 130.0]);
+        lay_out_by_date(&mut v, false);
+        let at = |v: &[Item], id: &str| v.iter().find(|i| i.id == id).unwrap().pos;
+        assert_eq!(at(&v, "early"), [0.0, 0.0]);
+        assert_eq!(at(&v, "mid"), [930.0, 0.0]);
+        assert_eq!(at(&v, "late"), [0.0, 130.0]); // the row is full: next row
+        assert_eq!(at(&v, "none"), [930.0, 130.0]);
+        // top to bottom: one column, each card under the one before
+        lay_out_by_date(&mut v, true);
+        assert_eq!(at(&v, "early"), [0.0, 0.0]);
+        assert_eq!(at(&v, "mid"), [0.0, 130.0]);
+        assert_eq!(at(&v, "late"), [0.0, 260.0]);
+        assert_eq!(at(&v, "none"), [0.0, 390.0]);
     }
 
     #[test]

@@ -1,9 +1,9 @@
 // Nero Notes: an eye in the top bar for the nero-notes sticky notes and the board.
-//   click        show every note and the board (hidden ones too), or hide them all
+//   click        show every note (hidden ones too), or hide them all; the board stays
 //   right-click  menu: a switch for the notes and one for the board, new note,
 //                start / stop / restart the nero-notes service, settings
-// The eye is open while a note or the board is open, shut while neither is, and
-// dimmed while the service is not running.
+// The eye is open while a note is open, shut while none is (the board does not count:
+// it stays open), and dimmed while the service is not running.
 // Alt + wheel on a note changes every note's opacity; the note asks here whether Alt
 // is held (a note without the keyboard is not told), and its change comes back into
 // the opacity setting.
@@ -155,7 +155,7 @@ class NeroNotesEye extends PanelMenu.Button {
         this._open = wins.length;
         this._board = wins.filter(w => w.get_title() === BOARD_TITLE).length;
         this._notes = this._open - this._board;
-        this._icon.icon_name = this._open > 0 ? 'view-reveal-symbolic' : 'view-conceal-symbolic';
+        this._icon.icon_name = this._notes > 0 ? 'view-reveal-symbolic' : 'view-conceal-symbolic';
     }
 
     async refresh() {
@@ -182,8 +182,9 @@ class NeroNotesEye extends PanelMenu.Button {
         }
     }
 
+    // the notes only: the board stays where it is (its own switch is in the menu)
     _toggle() {
-        this._showHide(this._open > 0);
+        this._showHide(this._notes > 0, 'notes');
     }
 
     // The icon is not touched here: it changes when the windows do. One command at a

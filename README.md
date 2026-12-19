@@ -187,9 +187,9 @@ is saved while you type and encrypted on disk with a key in your GNOME keyring.
 Hold Alt and turn the mouse wheel over a note to make every note more or less
 see-through (the same setting as the opacity slider; the notes follow it at once).
 
-An **eye** in the top bar, next to the clock: click it to show every note and the
-board, or hide them all; it opens only once a note or the board is really open (not
-on the click itself), is crossed out once neither is, stays as it is when there is
+An **eye** in the top bar, next to the clock: click it to show every note, or hide
+them all (the board stays open); it opens only once a note is really open (not on
+the click itself), is crossed out once none is, stays as it is when there is
 nothing to show, and is dimmed while the service is stopped; hover it and it says
 *Notes by Nero*. Right-click it for a *Notes* and a *Board* switch (show or hide just
 that one), *New note*, *Start / Stop / Restart the notes service* and *Settings*. The notes run as the `nero-notes.service` user
@@ -205,13 +205,22 @@ canvas for pictures, links and text. Click an empty spot to paste what is on the
 clipboard right there (a second click with the same clipboard adds nothing), or press
 Ctrl+V or drop a file to put it on the board
 (a picture becomes a picture, an address a link, anything else a text card);
-double-click the background for a new text card. Drag the background to pan,
-Ctrl + wheel to zoom, drag a card by its bar, resize it at its corner. The eye shows
-and hides it with the notes. *Settings* picks its screen (connector, e.g. `DP-3`) and
+double-click the background for a new text card. Drag the background or turn the
+wheel to move around, Ctrl + wheel to zoom, drag a card by its bar, resize it at its
+corner. It stays open when the eye hides the notes; its own *Board* switch in the
+eye's menu (or its — button) hides it. *Settings* picks its screen (connector, e.g. `DP-3`) and
 workspace (0 = the last one; with Nero Workspaces the last one of that screen); it
 opens maximized there, keeps out of the taskbar, and you can still move it by its top
-bar. Saved
-and encrypted like the notes (`board.json`, pictures in `board/`).
+bar. Saved and encrypted like the notes (`board.json`, pictures in `board/`): what
+you add is saved at once, what you type or move a moment after you stop (not while
+the mouse button is down or the wheel turns, so moving around stays smooth; at most
+5 s later).
+
+*Columns*: the list at the top right splits the board into 1 to 6 parts of the same
+size, side by side or *Stacked* (rows). Each part has its own bar and shows its own
+topic (or the main board) with its own scroll and zoom; the wheel scrolls the part
+under the mouse, and a paste or drop goes into it. A narrow part folds its buttons
+into a *…* menu.
 
 *Topics*: the list at the top left keeps named boards apart (*+ New topic…*), each in
 its own folder (`topics/<name>/`). Files dropped or pasted are copied in (up to
@@ -221,7 +230,8 @@ can click to correct: for a text, the date on a header line at its top (`Date:`,
 `"date_headers": ["…"]` in settings.json), never a date the text only mentions; for a
 file, its own metadata (photo EXIF, PDF creation date), else its file times; else the
 moment you pasted it. *By date* lays the board out in date order and back to your own
-layout. *Finish: PDF* writes everything by date to `~/Documents/Nero topics/<name>
+layout; the arrow next to it switches between rows (➡) and one column top to bottom
+(⬇). *Finish: PDF* writes everything by date to `~/Documents/Nero topics/<name>
 <date>/`: an HTML page with the pictures and file copies next to it, and the PDF made
 from it with `mkpdf` when that is installed (otherwise print the HTML to PDF).
 
