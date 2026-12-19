@@ -39,5 +39,19 @@
       <summary>Restore now</summary>
       <description>Set to true to put the open windows back on their saved spots and start missing apps, as after a login; it goes back to false.</description>
     </key>
+    <key name="standby" type="b">
+      <default>false</default>
+      <summary>Window standby</summary>
+      <description>Adds Standby to the window menu (and the standby/wake actions to the window API). A window in standby shows a dimmed still picture of itself and GNOME stops asking the app to draw it. The app keeps running. Wayland windows only.</description>
+    </key>
+    <key name="standby-wake" type="s">
+      <choices>
+        <choice value="focus"/>
+        <choice value="manual"/>
+      </choices>
+      <default>'focus'</default>
+      <summary>How a window wakes from standby</summary>
+      <description>focus: when it gets the focus (click it, Alt+Tab, the dock). manual: only with Wake in its window menu.</description>
+    </key>
   </schema>
 </schemalist>

@@ -194,12 +194,17 @@ pub enum Act {
     Unmaximize,
     Minimize,
     Close,
+    /// Window standby (nero-layout `standby` setting): stop drawing until woken.
+    Standby,
+    Wake,
 }
 
 /// `name` checked against the actions `Act` knows.
 pub fn act(name: &str) -> Result<Act, String> {
     serde_json::from_value(serde_json::Value::String(name.into())).map_err(|_| {
-        format!("unknown action {name:?} (focus, maximize, unmaximize, minimize, close)")
+        format!(
+            "unknown action {name:?} (focus, maximize, unmaximize, minimize, close, standby, wake)"
+        )
     })
 }
 
@@ -348,6 +353,8 @@ mod tests {
     fn act_knows_its_names_only() {
         assert_eq!(act("close"), Ok(Act::Close));
         assert_eq!(act("focus"), Ok(Act::Focus));
+        assert_eq!(act("standby"), Ok(Act::Standby));
+        assert_eq!(act("wake"), Ok(Act::Wake));
         assert!(act("kill").is_err());
         assert!(act("").is_err());
     }

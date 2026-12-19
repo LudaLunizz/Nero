@@ -22,6 +22,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 import {call, plainRect} from './nero.js';
 import {makeLog, connectorOf, Registry} from './helpers.js';
+import {Standby} from './standby.js';
 
 // nero-workspaces sets up the fixed workspaces the saved workspace numbers refer to.
 const WORKSPACES_UUID = 'nero-workspaces@LudaLunizz';
@@ -197,6 +198,8 @@ export default class NeroLayout extends Extension {
             this._startRestore(this._loadText(), true);
         });
         this._reg.connect(this._settings, 'changed::save-interval', () => this._startSaveTimer());
+        this._reg.connect(this._settings, 'changed::standby', () => this._syncStandby());
+        this._syncStandby();
         this._startSaveTimer();
 
         const atLogin = call('lyAtLogin', !!globalThis[DONE_FLAG], !!Main.layoutManager._startingUp,
@@ -211,13 +214,16 @@ export default class NeroLayout extends Extension {
             }
             this._whenWorkspacesReady(() => this._startRestore(file, /* manual = */ false));
         }
-        this._api = Gio.DBusExportedObject.wrapJSObject(API_IFACE, new WindowApi(() => this._monitors()));
+        this._api = Gio.DBusExportedObject.wrapJSObject(API_IFACE, new WindowApi(() => this._monitors(), () => this._standby));
         this._api.export(Gio.DBus.session, API_PATH);
     }
 
     disable() {
         this._api?.unexport();
         this._api = null;
+        // first: a window left in standby would keep its real picture hidden
+        this._standby?.destroy();
+        this._standby = null;
         // the rest runs also when the core call throws (a broken wasm): no timer or
         // handler may outlive the extension
         try {
@@ -233,6 +239,17 @@ export default class NeroLayout extends Extension {
         this._saveTimer = 0;
         this._model = null;
         this._settings = null;
+    }
+
+    // Window standby only while the setting is on; turning it off wakes every window.
+    _syncStandby() {
+        const on = this._settings.get_boolean('standby');
+        if (on && !this._standby) {
+            this._standby = new Standby(this._settings);
+        } else if (!on && this._standby) {
+            this._standby.destroy();
+            this._standby = null;
+        }
     }
 
     _later(ms, fn) {
@@ -489,8 +506,9 @@ export default class NeroLayout extends Extension {
 // The D-Bus window API. Every check and decision is the core's (core/src/api.rs);
 // a refused request throws, which the caller gets as a D-Bus error.
 class WindowApi {
-    constructor(monitors) {
+    constructor(monitors, standby) {
         this._monitors = monitors;
+        this._standby = standby; // the Standby, or null while the setting is off
     }
 
     _window(id) {
@@ -547,6 +565,17 @@ class WindowApi {
         case 'unmaximize': unmaximize(w); break;
         case 'minimize': w.minimize(); break;
         case 'close': w.delete(global.get_current_time()); break; // asks the app; unsaved work prompts as usual
+        case 'standby':
+        case 'wake': {
+            const sb = this._standby();
+            if (!sb)
+                throw new Error('window standby is off (nero-layout setting "standby")');
+            if (what === 'standby')
+                sb.sleep(w);
+            else
+                sb.wake(w);
+            break;
+        }
         }
     }
 }
