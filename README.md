@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0235"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0236"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,22 +34,17 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.35
+## What's new in 0.2.36
 
-**Notes board: columns and rows, By date top to bottom, stays open** (#195, PR #196).
+**A syntax check that catches broken extension files** (#198, PR #199).
 
-- Split the board into 1 to 6 parts of the same size, side by side or stacked
-  (the list at the top right). Each part shows the main board or a topic of its
-  own, with its own scroll and zoom; the mouse wheel moves the part under the
-  mouse, and pastes and drops land there too.
-- **By date** can now lay the cards out top to bottom in one column (⬇ / ➡).
-- A click on the eye shows or hides only the notes; the board stays open.
-  The Board switch in the eye's right-click menu, or the board's — button,
-  hides it.
-- Faster board: cards out of view aren't drawn, pictures load in the
-  background, and saving waits while you scroll or drag (5 s at most).
+- CI and `./tests/run.sh` now check every `.js` file as an ES module. The old
+  `node --check file.js` read the files as CommonJS and let syntax errors
+  through, so a broken extension file could pass CI.
+- Nothing changes on your desktop: the extensions and the notes service work
+  the same as in 0.2.35.
 
-[Release notes 0.2.35](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.35) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
+[Release notes 0.2.36](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.36) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
 
 ---
 

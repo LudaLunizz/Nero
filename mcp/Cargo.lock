@@ -338,7 +338,7 @@ dependencies = [
 
 [[package]]
 name = "nero-mcp"
-version = "0.2.35"
+version = "0.2.36"
 dependencies = [
  "rmcp",
  "schemars",
