@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0237"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0238"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,19 +34,20 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.37
+## What's new in 0.2.38
 
-**Notes board: copy text and pictures out** (#201, PR #202).
+**Top edge: only the layout bar stops a plain drag; Ctrl keeps the top shut** (#204, PR #205).
 
-- Text you select in a board card is on the clipboard at once, as in a terminal.
-- Shift + drag on the background draws a square: what it touches is outlined and
-  copied, its pictures as one picture laid out as on the board, or else the text
-  of its cards. Ctrl+C copies it again.
-- Right-click menus: *Cut*, *Copy*, *Paste*, *Select all* in a text card,
-  *Copy picture* on a picture, *Copy link* on a link, *Paste here* and
-  *New text card* on the background.
+- Dragging a window up off a screen into the one above, only the layout bar
+  stops it, once, so you can drop it on a layout; pull back and push again to
+  go through. Beside the bar, and coming down onto a screen, the drag goes
+  straight on.
+- Hold Ctrl and the whole top edge stays shut: the window stays on the top row,
+  where dropping it fills the screen.
+- No full-screen preview flashes when a plain drag passes under another screen,
+  and the layout bar fades out instead of popping away.
 
-[Release notes 0.2.37](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.37) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
+[Release notes 0.2.38](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.38) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
 
 ---
 
