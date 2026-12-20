@@ -59,7 +59,7 @@
     </key>
     <key name="top-edge-maximize" type="b">
       <default>true</default>
-      <summary>A plain drag to the very top of a screen, beside the snap assistant, fills the whole screen</summary>
+      <summary>A plain drag to the very top of a screen (with no screen above it), beside the snap assistant, fills the whole screen</summary>
     </key>
     <key name="snap-assistant" type="b">
       <default>true</default>

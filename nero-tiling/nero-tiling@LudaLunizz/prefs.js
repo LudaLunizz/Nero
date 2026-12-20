@@ -141,10 +141,10 @@ export default class NeroTilingPrefs extends ExtensionPreferences {
         auto.add(switchRow('Auto-tiling', 'Every new window goes into the first free tile of its screen\'s layout.', settings, 'enable-autotiling'));
 
         const drag = group(tiling, 'Dragging a window');
-        drag.add(switchRow('Ctrl-drag tiling', 'Hold Ctrl while dragging: the layout shows, the window drops into the free space or tile under the pointer; at a top edge it stops once, and the top row fills the screen.', settings, 'ctrl-drag-tiling'));
+        drag.add(switchRow('Ctrl-drag tiling', 'Hold Ctrl while dragging: the layout shows, the window drops into the free space or tile under the pointer; the top edge is shut while Ctrl is held, and the top row fills the screen.', settings, 'ctrl-drag-tiling'));
         drag.add(switchRow('Span tiles', 'While Ctrl-dragging, press Alt too: the window covers every tile from where Alt went down to the pointer.', settings, 'span-tiles'));
         drag.add(switchRow('Screen edges', 'A plain drag to a screen edge snaps into the layout tile at that spot of the edge.', settings, 'screen-edges'));
-        drag.add(switchRow('Top edge fills the screen', 'Drag to the very top of a screen, beside the layout bar: the window fills the whole screen. On the main screen (with the snap assistant on) the whole layout-bar band works.', settings, 'top-edge-maximize'));
+        drag.add(switchRow('Top edge fills the screen', 'Drag to the very top of a screen, beside the layout bar: the window fills the whole screen. On the main screen (with the snap assistant on) the whole layout-bar band works. Under another screen only with Ctrl.', settings, 'top-edge-maximize'));
         drag.add(switchRow('Snap assistant', 'Drag to the top of a screen: every layout shows as small tiles, drop on one.', settings, 'snap-assistant'));
         drag.add(spinRow('Snap assistant distance', 'Pixels from the top of the screen where it opens.', settings, 'snap-assistant-distance', 10, 300, 1));
         drag.add(switchRow('Restore original size', 'A tiled window gets its old size back when you drag it out of the tile.', settings, 'restore-original-size'));
