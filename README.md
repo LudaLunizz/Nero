@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0236"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0237"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -34,17 +34,19 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.36
+## What's new in 0.2.37
 
-**A syntax check that catches broken extension files** (#198, PR #199).
+**Notes board: copy text and pictures out** (#201, PR #202).
 
-- CI and `./tests/run.sh` now check every `.js` file as an ES module. The old
-  `node --check file.js` read the files as CommonJS and let syntax errors
-  through, so a broken extension file could pass CI.
-- Nothing changes on your desktop: the extensions and the notes service work
-  the same as in 0.2.35.
+- Text you select in a board card is on the clipboard at once, as in a terminal.
+- Shift + drag on the background draws a square: what it touches is outlined and
+  copied, its pictures as one picture laid out as on the board, or else the text
+  of its cards. Ctrl+C copies it again.
+- Right-click menus: *Cut*, *Copy*, *Paste*, *Select all* in a text card,
+  *Copy picture* on a picture, *Copy link* on a link, *Paste here* and
+  *New text card* on the background.
 
-[Release notes 0.2.36](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.36) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
+[Release notes 0.2.37](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.37) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
 
 ---
 
