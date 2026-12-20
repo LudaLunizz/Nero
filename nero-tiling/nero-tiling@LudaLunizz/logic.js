@@ -98,8 +98,8 @@ export function assistantLayout(layouts, wa, size = 80, gap = 12, pad = 10) {
   return { panel, minis };
 }
 
-// Where a window drag is held once: every top edge one screen shares with a
-// screen above it (never a side edge), the whole shared width, both ways.
+// Where a window drag can be held: every top edge one screen shares with a
+// screen above it (never a side edge); holdSpan picks the part that blocks.
 // Row y = the lower screen's top row. [{mon, y, x1, x2}]
 export function holdEdges(monitors) {
   const out = [];
@@ -111,15 +111,28 @@ export function holdEdges(monitors) {
   return out;
 }
 
-// One drag tick for hold h ({y, x1, x2, dir, held}) at pointer p. dir is
-// the way it blocks: "down" (from above), "up" (from below) or null (let
-// through). Held = resting on row y; pulled back 10 px = the next push goes
-// through; once the pointer is 10 px past the edge it holds again the other
-// way. Returns the new dir: the caller re-makes the barrier when it changes.
-export function holdStep(h, p) {
-  if (h.dir && p.x >= h.x1 && p.x <= h.x2 && p.y >= h.y && p.y <= h.y + 1) h.held = true;
+// Where hold h blocks now, [x1, x2] or null (user, 20 Dec): with Ctrl the
+// whole shared edge, both ways; without Ctrl only the layout bar (bar = the
+// lower screen's snap assistant panel, or null) and only going up, so a drag
+// leaves a screen freely beside the bar and never stops coming down.
+export function holdSpan(h, ctrl, bar) {
+  if (!h.dir) return null;
+  if (ctrl) return [h.x1, h.x2];
+  if (h.dir !== "up" || !bar) return null;
+  const x1 = Math.max(h.x1, bar.x), x2 = Math.min(h.x2, bar.x + bar.width);
+  return x2 > x1 ? [x1, x2] : null;
+}
+
+// One drag tick for hold h ({y, dir, held, span}) at pointer p. dir is the
+// way it blocks: "down" (from above), "up" (from below) or null (let
+// through); span = where its barrier is now (holdSpan). Held = resting on
+// row y inside the span; pulled back 10 px = the next push goes through,
+// unless closed (Ctrl going up: the top stays shut). Once the pointer is
+// 10 px past the edge it holds again the other way. Returns the new dir.
+export function holdStep(h, p, closed = false) {
+  if (h.span && p.x >= h.span[0] && p.x <= h.span[1] && p.y >= h.y && p.y <= h.y + 1) h.held = true;
   const above = p.y < h.y - 10, below = p.y > h.y + 10;
-  if (h.held && ((h.dir === "down" && above) || (h.dir === "up" && below))) {
+  if (h.held && !closed && ((h.dir === "down" && above) || (h.dir === "up" && below))) {
     h.dir = null;
     h.from = above ? "above" : "below";
   } else if (h.dir === null ? (h.from === "above" ? below : above) : (h.dir === "down" ? below : above)) {

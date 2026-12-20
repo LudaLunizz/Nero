@@ -74,8 +74,10 @@ export class Overlay {
     if (this._target) this._target.visible = false;
   }
 
+  // fades out (120 ms) instead of popping away
   hideAssistant() {
-    this._panel?.destroy();
+    const p = this._panel;
+    p?.ease({ opacity: 0, duration: 120, onStopped: () => p.destroy() });
     this._panel = null;
     this._minis = [];
     this._saKey = "";

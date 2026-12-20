@@ -14,7 +14,7 @@ import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import * as SwitcherPopup from "resource:///org/gnome/shell/ui/switcherPopup.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
-import { layoutFor, tileRects, placeNew, tileAt, dropTarget, restoreRect, edgeTarget, assistantLayout, miniAt, holdEdges, holdStep, grabSides, linkedStep, tileOf, nextTile, enteringTile, withFull, retileAssign, onScreen } from "./logic.js";
+import { layoutFor, tileRects, placeNew, tileAt, dropTarget, restoreRect, edgeTarget, assistantLayout, miniAt, holdEdges, holdSpan, holdStep, grabSides, linkedStep, tileOf, nextTile, enteringTile, withFull, retileAssign, onScreen } from "./logic.js";
 import { hookAppMenu, monitorForConnector, connectorOf } from "./appmenu.js";
 import { Overlay } from "./overlay.js";
 import { Indicator } from "./indicator.js";
@@ -368,7 +368,7 @@ export default class NeroTiling extends Extension {
   _onGrabBegin(w, op) {
     if (!w) return;
     const name = grabName(op);
-    // with Ctrl, every moved window is held once at a top edge, also one Nero does not tile
+    // with Ctrl, every moved window is held at a top edge, also one Nero does not tile
     if (name === "MOVING" && !(tileable(w) || w.is_fullscreen() || isMax(w)) && w.get_window_type() === Meta.WindowType.NORMAL) {
       this._stopDrag();
       const [x, y] = global.get_pointer();
@@ -390,25 +390,38 @@ export default class NeroTiling extends Extension {
   }
 
   // A drag over the top edge of a screen (going down onto it, or up off it)
-  // stops once on that screen's top row, so its top band's maximize can be
-  // hit; pull back 10 px and push again to go through. Side edges never stop
-  // (user, 15 + 16 Dec). Only while Ctrl is held; without it the drag goes
-  // straight through (user, 18 Dec)
+  // stops on that screen's top row, so its top band's maximize can be hit.
+  // Side edges never stop (user, 15 + 16 Dec). Without Ctrl only the layout
+  // bar stops a drag going up (pull back 10 px and push again to go
+  // through); beside it the drag leaves freely. With Ctrl the whole top is
+  // shut going up; coming down it stops once (user, 18 + 20 Dec)
   _makeHolds(d) {
     const mons = [...Array(global.display.get_n_monitors()).keys()].map((i) => plain(global.display.get_monitor_geometry(i)));
+    const ws = d.w.get_workspace() ?? global.workspace_manager.get_active_workspace();
+    const bar = (mon) => {
+      if (d.holdOnly || !this._on("snap-assistant")) return null;
+      const { sa } = this._monInfo(d, ws, mon);
+      return sa.minis.length ? sa.panel : null;
+    };
     d.ctrl = (global.get_pointer()[2] & Clutter.ModifierType.CONTROL_MASK) !== 0;
-    d.holds = holdEdges(mons).map((e) => ({ ...e, dir: d.start.y < e.y ? "down" : "up", held: false, barrier: null }));
+    d.holds = holdEdges(mons).map((e) => ({ ...e, dir: d.start.y < e.y ? "down" : "up", held: false, barrier: null, span: null, key: "", bar: bar(e.mon) }));
     d.holds.forEach((h) => this._arm(h, d.ctrl));
   }
 
-  _arm(h, on) {
+  // (Re)makes h's barrier for its dir and span; a no-op when neither changed,
+  // so a drag does not tear barriers down and up on every tick
+  _arm(h, ctrl) {
+    h.span = holdSpan(h, ctrl, h.bar);
+    const key = h.span ? `${h.dir}:${h.span}` : "";
+    if (key === h.key) return;
+    h.key = key;
     h.barrier?.destroy();
     h.barrier = null;
-    if (!h.dir || !on) return;
+    if (!h.span) return;
     // down: a barrier just under row y that lets the pointer back up; up: one on row y that lets it back down
     const y = h.dir === "down" ? h.y + 1 : h.y;
     try {
-      h.barrier = new Meta.Barrier({ backend: global.backend, x1: h.x1, y1: y, x2: h.x2, y2: y, directions: h.dir === "down" ? Meta.BarrierDirection.NEGATIVE_Y : Meta.BarrierDirection.POSITIVE_Y });
+      h.barrier = new Meta.Barrier({ backend: global.backend, x1: h.span[0], y1: y, x2: h.span[1], y2: y, directions: h.dir === "down" ? Meta.BarrierDirection.NEGATIVE_Y : Meta.BarrierDirection.POSITIVE_Y });
     } catch (err) {
       console.error(`nero-tiling: no pointer barrier: ${err}`);
     }
@@ -423,7 +436,7 @@ export default class NeroTiling extends Extension {
     d.ctrl = ctrl;
     for (const h of d.holds) {
       const was = h.dir;
-      if (holdStep(h, p) !== was || flip) this._arm(h, ctrl);
+      if (holdStep(h, p, ctrl && h.dir === "up") !== was || flip) this._arm(h, ctrl);
     }
     if (d.holdOnly) return GLib.SOURCE_CONTINUE;
     if (!d.moved && Math.hypot(x - d.start.x, y - d.start.y) > 4) {
@@ -469,9 +482,10 @@ export default class NeroTiling extends Extension {
         }
       }
       // the very top, beside the assistant: the whole work area (maximize on drop);
-      // on the main screen the whole assistant band; it maximizes, never F11 (user, 15 Dec)
+      // on the main screen the whole assistant band; it maximizes, never F11 (user, 15 Dec).
+      // Not under another screen: there a plain drag passes on without a flash (Ctrl maximizes, user 20 Dec)
       const main = mon === Main.layoutManager.primaryIndex && this._on("snap-assistant");
-      if (this._on("top-edge-maximize") && p.y <= g.y + (main ? dist : 1)) {
+      if (this._on("top-edge-maximize") && p.y <= g.y + (main ? dist : 1) && monitorAt({ x: p.x, y: g.y - 1 }) < 0) {
         d.max = true;
         d.mon = mon;
         d.target = wa;
