@@ -205,7 +205,12 @@ Ctrl+V or drop a file to put it on the board
 (a picture becomes a picture, an address a link, anything else a text card);
 double-click the background for a new text card. Drag the background or turn the
 wheel to move around, Ctrl + wheel to zoom, drag a card by its bar, resize it at its
-corner. It stays open when the eye hides the notes; its own *Board* switch in the
+corner. Text you select in a card is on the clipboard at once, as in a terminal.
+Shift + drag on the background draws a square: what it touches is outlined and copied,
+its pictures as one picture laid out as on the board, or else the text of its cards
+(Ctrl+C copies it again). Right-click for a menu: *Cut*, *Copy*, *Paste*, *Select all*
+in a text card, *Copy picture* on a picture, *Copy link* on a link, *Paste here* and
+*New text card* on the background. It stays open when the eye hides the notes; its own *Board* switch in the
 eye's menu (or its — button) hides it. *Settings* picks its screen (connector, e.g. `DP-3`) and
 workspace (0 = the last one; with Nero Workspaces the last one of that screen); it
 opens maximized there, keeps out of the taskbar, and you can still move it by its top

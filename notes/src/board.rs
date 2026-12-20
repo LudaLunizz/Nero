@@ -253,6 +253,9 @@ fn classify(text: &str) -> Option<Pasted> {
 /// board slow to open and its file huge.
 const MAX_PICTURE: u32 = 2048;
 
+/// The height of a card's top bar (date, buttons; a picture sits below it).
+const BAR: f32 = 18.0;
+
 /// Save a picture for item `id`; its size on the canvas (at most 400 across).
 fn save_picture(dir: &Path, id: &str, img: image::RgbaImage) -> std::io::Result<[f32; 2]> {
     let img = if img.width().max(img.height()) > MAX_PICTURE {
@@ -282,13 +285,122 @@ fn save_picture(dir: &Path, id: &str, img: image::RgbaImage) -> std::io::Result<
     Ok([w * k, h * k])
 }
 
-fn load_picture(dir: &Path, id: &str) -> std::io::Result<egui::ColorImage> {
+fn read_picture(dir: &Path, id: &str) -> std::io::Result<image::RgbaImage> {
     let png = store::read_file(&picture_path(dir, id))?;
-    let img = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
-        .map_err(std::io::Error::other)?
-        .to_rgba8();
+    Ok(
+        image::load_from_memory_with_format(&png, image::ImageFormat::Png)
+            .map_err(std::io::Error::other)?
+            .to_rgba8(),
+    )
+}
+
+fn load_picture(dir: &Path, id: &str) -> std::io::Result<egui::ColorImage> {
+    let img = read_picture(dir, id)?;
     let size = [img.width() as usize, img.height() as usize];
     Ok(egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()))
+}
+
+/// Pictures as they lie on the board (`rect` on the canvas), as one: at the scale of
+/// the sharpest, at most `MAX_PICTURE` across; the space between them stays clear.
+fn compose(pics: &[(Rect, image::RgbaImage)]) -> image::RgbaImage {
+    let all = pics
+        .iter()
+        .map(|p| p.0)
+        .reduce(|a, b| a.union(b))
+        .unwrap_or(Rect::ZERO);
+    let sharpest = pics
+        .iter()
+        .map(|(r, img)| img.width() as f32 / r.width().max(1.0))
+        .fold(0.0, f32::max);
+    let k = sharpest.min(MAX_PICTURE as f32 / all.width().max(all.height()).max(1.0));
+    let px = |v: f32| ((v * k).round() as u32).max(1);
+    let mut out = image::RgbaImage::new(px(all.width()), px(all.height()));
+    for (r, img) in pics {
+        let pic = image::imageops::resize(
+            img,
+            px(r.width()),
+            px(r.height()),
+            image::imageops::FilterType::Triangle,
+        );
+        let at = (r.min - all.min) * k;
+        image::imageops::overlay(&mut out, &pic, at.x.round() as i64, at.y.round() as i64);
+    }
+    out
+}
+
+/// `text` with its chars `from..to` replaced by `with`; the char index just after it.
+fn replace_chars(text: &mut String, from: usize, to: usize, with: &str) -> usize {
+    let byte = |c: usize| text.char_indices().nth(c).map_or(text.len(), |(b, _)| b);
+    let (a, b) = (byte(from), byte(to));
+    text.replace_range(a..b, with);
+    from + with.chars().count()
+}
+
+/// The selection of text card `id` (egui keeps it in the card's state).
+fn text_range(ctx: &egui::Context, id: egui::Id) -> Option<egui::text::CCursorRange> {
+    egui::TextEdit::load_state(ctx, id).and_then(|s| s.cursor.char_range())
+}
+
+fn set_text_range(ctx: &egui::Context, id: egui::Id, r: egui::text::CCursorRange) {
+    if let Some(mut s) = egui::TextEdit::load_state(ctx, id) {
+        s.cursor.set_char_range(Some(r));
+        s.store(ctx, id);
+    }
+}
+
+/// What a copy puts on the clipboard: it holds one kind at a time.
+enum Clip {
+    Text(String),
+    Picture(image::RgbaImage),
+}
+
+/// The selection a text card's menu acts on, chars `start..end` (within `len`): as it
+/// was at the right click, since egui drops it once the menu takes the focus.
+fn menu_sel(ctx: &egui::Context, id: egui::Id, len: usize) -> Option<std::ops::Range<usize>> {
+    ctx.data(|d| d.get_temp::<egui::text::CCursorRange>(id.with("menu")))
+        .or_else(|| text_range(ctx, id))
+        .map(|r| {
+            let s = r.as_sorted_char_range();
+            s.start.0.min(len)..s.end.0.min(len)
+        })
+}
+
+/// A text card's right-click menu. What to copy goes to `copy`; Paste needs the
+/// clipboard, which the caller has: `paste`.
+fn text_menu(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    text: &mut String,
+    copy: &mut Option<String>,
+    paste: &mut bool,
+) {
+    let sel = menu_sel(ui.ctx(), id, text.chars().count()).filter(|s| !s.is_empty());
+    let cut = ui
+        .add_enabled(sel.is_some(), egui::Button::new("Cut"))
+        .clicked();
+    let copied = ui
+        .add_enabled(sel.is_some(), egui::Button::new("Copy"))
+        .clicked();
+    if let Some(s) = sel
+        && (cut || copied)
+    {
+        *copy = Some(text.chars().skip(s.start).take(s.len()).collect());
+        if cut {
+            let at = replace_chars(text, s.start, s.end, "");
+            set_text_range(
+                ui.ctx(),
+                id,
+                egui::text::CCursorRange::one(egui::text::CCursor::new(at)),
+            );
+            ui.memory_mut(|m| m.request_focus(id));
+        }
+    }
+    *paste = ui.button("Paste").clicked();
+    ui.separator();
+    if ui.button("Select all").clicked() {
+        set_text_range(ui.ctx(), id, egui::text::CCursorRange::select_all_str(text));
+        ui.memory_mut(|m| m.request_focus(id));
+    }
 }
 
 /// A picture on screen: being decoded, ready, or unreadable.
@@ -454,6 +566,14 @@ struct BoardApp {
     naming: Option<(usize, String)>,
     /// A Finish under way: its result.
     export: Option<std::sync::mpsc::Receiver<String>>,
+    /// A Shift + drag selection square: its column and where it began, on screen.
+    band: Option<(usize, Pos2)>,
+    /// What the last square caught (column, item ids), outlined until the next click.
+    picked: Option<(usize, Vec<String>)>,
+    /// Where the canvas menu was opened.
+    menu_at: Pos2,
+    /// The text selection last put on the clipboard (card, chars): copied once.
+    selected: Option<(egui::Id, usize, usize)>,
 }
 
 /// A topic board, and what of it is on disk.
@@ -700,6 +820,10 @@ impl BoardApp {
             topics: list_topics(),
             naming: None,
             export: None,
+            band: None,
+            picked: None,
+            menu_at: Pos2::ZERO,
+            selected: None,
         }
     }
 
@@ -887,15 +1011,8 @@ impl BoardApp {
     /// A left click on empty canvas: what is on the clipboard goes there, unless that
     /// click already put the same thing on the board.
     fn paste_clipboard(&mut self, at: Pos2) {
-        let cb = match &mut self.clipboard {
-            Some(c) => c,
-            None => match arboard::Clipboard::new() {
-                Ok(c) => self.clipboard.insert(c),
-                Err(e) => {
-                    self.info = Some((format!("Clipboard: {e}"), Instant::now()));
-                    return;
-                }
-            },
+        let Some(cb) = self.clip() else {
+            return;
         };
         // text first, as Ctrl+V does: a copied file comes as its address
         let text = cb.get_text().ok().filter(|t| !t.trim().is_empty());
@@ -917,6 +1034,108 @@ impl BoardApp {
                 image::RgbaImage::from_raw(i.width as u32, i.height as u32, i.bytes.into_owned())
         {
             self.add_picture(rgba, None);
+        }
+    }
+
+    /// The board's own clipboard handle (made on first use).
+    fn clip(&mut self) -> Option<&mut arboard::Clipboard> {
+        if self.clipboard.is_none() {
+            match arboard::Clipboard::new() {
+                Ok(c) => self.clipboard = Some(c),
+                Err(e) => {
+                    self.info = Some((format!("Clipboard: {e}"), Instant::now()));
+                    return None;
+                }
+            }
+        }
+        self.clipboard.as_mut()
+    }
+
+    /// Onto the clipboard. A click on empty canvas then does not paste it back.
+    fn copy_out(&mut self, what: Clip) {
+        let Some(cb) = self.clip() else {
+            return;
+        };
+        let (done, key) = match what {
+            Clip::Text(t) => {
+                let key = fingerprint(t.as_bytes());
+                (cb.set_text(t), key)
+            }
+            Clip::Picture(img) => {
+                let key = fingerprint(img.as_raw());
+                let (width, height) = (img.width() as usize, img.height() as usize);
+                let bytes = img.into_raw().into();
+                (
+                    cb.set_image(arboard::ImageData {
+                        width,
+                        height,
+                        bytes,
+                    }),
+                    key,
+                )
+            }
+        };
+        match done {
+            Ok(()) => self.clicked_last = Some(key),
+            Err(e) => self.info = Some((format!("Not copied: {e}"), Instant::now())),
+        }
+    }
+
+    /// Items `ids` of this column's board onto the clipboard: their pictures as one
+    /// picture, laid out as on the board; without pictures, their text in reading order.
+    fn copy_items(&mut self, ids: &[String]) {
+        let dir = self.dir();
+        let (mut pics, mut texts) = (Vec::new(), Vec::new());
+        for it in self
+            .cur_ref()
+            .items
+            .iter()
+            .filter(|it| ids.contains(&it.id))
+        {
+            let r = Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size));
+            match &it.what {
+                What::Image => pics.push((
+                    Rect::from_min_max(r.min + Vec2::Y * BAR, r.max),
+                    it.id.clone(),
+                )),
+                What::Text { text, .. } => texts.push((r.min, text.clone())),
+                What::Link { url } => texts.push((r.min, url.clone())),
+                What::File { name } => texts.push((r.min, name.clone())),
+            }
+        }
+        if pics.is_empty() {
+            texts.sort_by(|a, b| a.0.y.total_cmp(&b.0.y).then(a.0.x.total_cmp(&b.0.x)));
+            let all: Vec<String> = texts
+                .into_iter()
+                .map(|t| t.1)
+                .filter(|t| !t.trim().is_empty())
+                .collect();
+            if !all.is_empty() {
+                self.copy_out(Clip::Text(all.join("\n\n")));
+            }
+            return;
+        }
+        let mut read = Vec::new();
+        for (r, id) in pics {
+            match read_picture(&dir, &id) {
+                Ok(img) => read.push((r, img)),
+                Err(e) => {
+                    self.info = Some((format!("Picture not copied: {e}"), Instant::now()));
+                    return;
+                }
+            }
+        }
+        let img = match read.len() {
+            1 => read.remove(0).1,
+            _ => compose(&read),
+        };
+        self.copy_out(Clip::Picture(img));
+        if !texts.is_empty() {
+            self.info = Some((
+                "Copied the pictures only: the clipboard holds a picture or text, not both"
+                    .to_owned(),
+                Instant::now(),
+            ));
         }
     }
 
@@ -1147,9 +1366,22 @@ impl BoardApp {
         });
         if pressed {
             self.pressed_typing = typing;
+            // a click ends a square's selection, not one on its menu (Copy is there)
+            if !egui::Popup::is_any_open(ctx) {
+                self.picked = None;
+            }
         }
         for e in events {
             match e {
+                egui::Event::Copy if !typing => {
+                    if let Some((col, ids)) = self.picked.clone()
+                        && col < self.board.panes.len()
+                    {
+                        self.at = col;
+                        self.copy_items(&ids);
+                        self.at = self.active;
+                    }
+                }
                 egui::Event::PasteImage(img) => {
                     let raw: Vec<u8> = img
                         .pixels
@@ -1291,7 +1523,7 @@ impl BoardApp {
                             ui.put(
                                 rest,
                                 egui::Label::new(
-                                    RichText::new("click: paste there · Ctrl+V or drop: pictures, files, links, text · double-click: text card · drag: pan · wheel: scroll · Ctrl+wheel: zoom")
+                                    RichText::new("click: paste there · Ctrl+V or drop: pictures, files, links, text · double-click: text card · select text or Shift+drag: copy · right-click: menu · drag: pan · wheel: scroll · Ctrl+wheel: zoom")
                                         .small()
                                         .color(Color32::from_gray(150)),
                                 )
@@ -1470,10 +1702,19 @@ impl BoardApp {
                 };
                 let mut deleted = None;
                 let mut to_front = None;
+                let shift = ui.input(|i| i.modifiers.shift);
+                let banding = self.band.is_some_and(|b| b.0 == self.at);
+                let mut band = None;
                 // shortcut: "infinite" is 1/50x to 50x; floats lose detail far beyond that anyway
                 let scene = egui::Scene::new()
                     .zoom_range(0.02..=50.0)
-                    .max_inner_size(Vec2::splat(1.0e7));
+                    .max_inner_size(Vec2::splat(1.0e7))
+                    // Shift + drag draws a selection square: no pan then
+                    .drag_pan_buttons(if shift || banding {
+                        egui::DragPanButtons::empty()
+                    } else {
+                        egui::DragPanButtons::all()
+                    });
                 let resp = scene.show(ui, &mut view, |ui| {
                     let from_global = ui.ctx().layer_transform_from_global(ui.layer_id());
                     let to_scene = |p: Pos2| from_global.map_or(p, |t| t * p);
@@ -1509,7 +1750,70 @@ impl BoardApp {
                         let b = self.cur();
                         lay_out_by_date(&mut b.items, b.sort_down);
                     }
+                    // the square and what it caught, as wide on screen at every zoom
+                    let px = from_global.map_or(1.0, |t| t.scaling);
+                    let blue = Color32::from_rgb(90, 160, 255);
+                    if let Some((col, ids)) = &self.picked
+                        && *col == self.at
+                    {
+                        for it in self
+                            .cur_ref()
+                            .items
+                            .iter()
+                            .filter(|it| ids.contains(&it.id))
+                        {
+                            ui.painter().rect_stroke(
+                                Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size)),
+                                CornerRadius::same(4),
+                                Stroke::new(2.5 * px, blue),
+                                egui::StrokeKind::Outside,
+                            );
+                        }
+                    }
+                    if banding
+                        && let Some((_, start)) = self.band
+                        && let Some(now) = ui.ctx().pointer_latest_pos()
+                    {
+                        let r = Rect::from_two_pos(to_scene(start), to_scene(now));
+                        ui.painter().rect(
+                            r,
+                            CornerRadius::ZERO,
+                            blue.gamma_multiply(0.15),
+                            Stroke::new(px, blue),
+                            egui::StrokeKind::Inside,
+                        );
+                        band = Some(r);
+                    }
                 });
+                if resp.response.drag_started_by(egui::PointerButton::Primary) && shift {
+                    self.band = ui.input(|i| i.pointer.press_origin()).map(|p| (self.at, p));
+                }
+                // let go: what the square touches is selected, and on the clipboard
+                if banding && !ui.input(|i| i.pointer.primary_down()) {
+                    self.band = None;
+                    if let Some(r) = band {
+                        let ids: Vec<String> = self
+                            .cur_ref()
+                            .items
+                            .iter()
+                            .filter(|it| {
+                                r.intersects(Rect::from_min_size(
+                                    Pos2::from(it.pos),
+                                    Vec2::from(it.size),
+                                ))
+                            })
+                            .map(|it| it.id.clone())
+                            .collect();
+                        if !ids.is_empty() {
+                            self.copy_items(&ids);
+                            self.picked = Some((self.at, ids));
+                        }
+                    }
+                }
+                if resp.response.secondary_clicked() {
+                    self.menu_at = self.drop_at;
+                }
+                resp.response.context_menu(|ui| self.canvas_menu(ui));
                 let on_item = |p: Pos2| {
                     self.cur_ref().items.iter().any(|it| {
                         Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size)).contains(p)
@@ -1560,6 +1864,43 @@ impl BoardApp {
             });
     }
 
+    /// The right-click menu of empty canvas, and of pictures (they take no clicks).
+    fn canvas_menu(&mut self, ui: &mut egui::Ui) {
+        let at = self.menu_at;
+        let pic = self.cur_ref().items.iter().rev().find(|it| {
+            matches!(it.what, What::Image)
+                && Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size)).contains(at)
+        });
+        if let Some(id) = pic.map(|it| it.id.clone())
+            && ui.button("Copy picture").clicked()
+        {
+            self.copy_items(&[id]);
+        }
+        if let Some((col, ids)) = self.picked.clone()
+            && col == self.at
+            && ui.button("Copy selection").clicked()
+        {
+            self.copy_items(&ids);
+        }
+        if ui.button("Paste here").clicked() {
+            // asked for: also what a click pasted already
+            self.clicked_last = None;
+            self.paste_clipboard(at);
+        }
+        if ui.button("New text card").clicked() {
+            self.drop_at = at;
+            self.add(
+                What::Text {
+                    text: String::new(),
+                    color: 0,
+                },
+                [240.0, 160.0],
+                None,
+                Some((dated::now(), "made")),
+            );
+        }
+    }
+
     /// The view that shows every item (or the start of the canvas when there are none).
     fn fit_all(&self, window: Vec2) -> Rect {
         let r = self
@@ -1575,7 +1916,6 @@ impl BoardApp {
     }
 
     fn item_ui(&mut self, ui: &mut egui::Ui, i: usize) -> ItemAct {
-        const BAR: f32 = 18.0;
         let mut act = ItemAct::None;
         let dir = self.dir();
         let at = self.at;
@@ -1588,6 +1928,9 @@ impl BoardApp {
             .focus
             .take_if(|(k, f)| *k == at && *f == item_id)
             .is_some();
+        let selected = self.selected;
+        // the clipboard side, once the card is let go: what to copy, Paste asked
+        let (mut copy, mut paste, mut new_sel) = (None, false, None);
         let it = &mut self.cur().items[i];
         let id = card_id(at, &it.id);
         let rect = Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size));
@@ -1704,10 +2047,17 @@ impl BoardApp {
                 {
                     *color = (*color % theme::NOTE_COLORS.len() + 1) % theme::NOTE_COLORS.len();
                 }
+                let tid = id.with("text");
+                // egui moves the cursor on any press: a right click keeps the selection
+                // its menu is for
+                let kept = ui
+                    .input(|i| i.pointer.secondary_pressed())
+                    .then(|| text_range(ui.ctx(), tid))
+                    .flatten();
                 let t = ui.put(
                     body.shrink(6.0),
                     egui::TextEdit::multiline(text)
-                        .id(id.with("text"))
+                        .id(tid)
                         .frame(egui::Frame::NONE)
                         .font(egui::FontId::proportional(16.0))
                         .text_color(theme::NOTE_INK)
@@ -1719,6 +2069,26 @@ impl BoardApp {
                 if focus {
                     t.request_focus();
                 }
+                if let Some(r) = kept
+                    && t.hovered()
+                {
+                    set_text_range(ui.ctx(), tid, r);
+                    ui.data_mut(|d| d.insert_temp(tid.with("menu"), r));
+                } else if t.has_focus() && !ui.input(|i| i.pointer.primary_down()) {
+                    // selected (mouse or keys): on the clipboard at once, as in a terminal
+                    match text_range(ui.ctx(), tid).filter(|r| !r.is_empty()) {
+                        Some(r) => {
+                            let s = r.as_sorted_char_range();
+                            let key = Some((tid, s.start.0, s.end.0));
+                            if selected != key {
+                                new_sel = Some(key);
+                                copy = Some(r.slice_str(text).to_owned());
+                            }
+                        }
+                        None => new_sel = Some(None),
+                    }
+                }
+                t.context_menu(|ui| text_menu(ui, tid, text, &mut copy, &mut paste));
             }
             What::Link { url } => {
                 // top-left, as text on a card (`put` centres)
@@ -1735,6 +2105,11 @@ impl BoardApp {
                         )
                     })
                     .inner;
+                l.context_menu(|ui| {
+                    if ui.button("Copy link").clicked() {
+                        copy = Some(url.clone());
+                    }
+                });
                 if l.on_hover_cursor(egui::CursorIcon::PointingHand)
                     .on_hover_text("Open")
                     .clicked()
@@ -1803,7 +2178,35 @@ impl BoardApp {
             );
         }
         g.on_hover_cursor(egui::CursorIcon::ResizeNwSe);
+        if let Some(k) = new_sel {
+            self.selected = k;
+        }
+        if let Some(c) = copy {
+            self.copy_out(Clip::Text(c));
+        }
+        if paste {
+            self.paste_into(ui.ctx(), i, id.with("text"));
+        }
         act
+    }
+
+    /// Right-click Paste in text card `i` (egui id `tid`): over its selection, or at
+    /// its cursor.
+    fn paste_into(&mut self, ctx: &egui::Context, i: usize, tid: egui::Id) {
+        let Some(clip) = self.clip().and_then(|c| c.get_text().ok()) else {
+            return;
+        };
+        if let What::Text { text, .. } = &mut self.cur().items[i].what {
+            let end = text.chars().count();
+            let s = menu_sel(ctx, tid, end).unwrap_or(end..end);
+            let at = replace_chars(text, s.start, s.end, &clip);
+            set_text_range(
+                ctx,
+                tid,
+                egui::text::CCursorRange::one(egui::text::CCursor::new(at)),
+            );
+            ctx.memory_mut(|m| m.request_focus(tid));
+        }
     }
 
     /// The picture of item `id`: asked of the loader the first time it is in view.
@@ -2049,6 +2452,40 @@ impl eframe::App for BoardApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacing_counts_chars_not_bytes() {
+        let mut t = "héllo wörld".to_owned();
+        assert_eq!(replace_chars(&mut t, 6, 11, "€"), 7);
+        assert_eq!(t, "héllo €");
+        // past the end: at the end
+        assert_eq!(replace_chars(&mut t, 7, 9, "!"), 8);
+        assert_eq!(t, "héllo €!");
+        assert_eq!(replace_chars(&mut t, 0, 1, ""), 0);
+        assert_eq!(t, "éllo €!");
+    }
+
+    #[test]
+    fn pictures_are_copied_as_they_lie() {
+        let red = image::RgbaImage::from_pixel(20, 10, image::Rgba([255, 0, 0, 255]));
+        let blue = image::RgbaImage::from_pixel(10, 10, image::Rgba([0, 0, 255, 255]));
+        // red shown at half its size, blue at full size, 10 apart
+        let r = Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(10.0, 5.0));
+        let b = Rect::from_min_size(Pos2::new(120.0, 50.0), Vec2::new(10.0, 10.0));
+        let out = compose(&[(r, red), (b, blue)]);
+        // at the sharpest scale (red: 2 pixels a point)
+        assert_eq!(out.dimensions(), (60, 20));
+        assert_eq!(out.get_pixel(5, 5).0, [255, 0, 0, 255]);
+        assert_eq!(out.get_pixel(30, 5).0[3], 0, "between them: clear");
+        assert_eq!(out.get_pixel(50, 15).0, [0, 0, 255, 255]);
+        // never larger than a stored picture
+        let wide = Rect::from_min_size(Pos2::ZERO, Vec2::new(5000.0, 10.0));
+        let big = compose(&[
+            (wide, image::RgbaImage::new(4000, 8)),
+            (b, image::RgbaImage::new(10, 10)),
+        ]);
+        assert!(big.width() <= MAX_PICTURE && big.height() >= 1);
+    }
 
     #[test]
     fn pasted_text_becomes_the_right_item() {
