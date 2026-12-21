@@ -1,20 +1,44 @@
 #!/usr/bin/env bash
 # Install Nero for KDE Plasma (6.8 or newer, Wayland) for this user: the nero
-# KWin script, switched on and (re)loaded at once, no re-login needed.
+# KWin script, switched on and (re)loaded at once, no re-login needed, and
+# nero-session (~/.local/bin; the KWin script's first call starts it), built with
+# cargo unless SESSION_BIN=path names a built one.
 #   kde/install.sh            install or update
-#   kde/install.sh --remove   switch off and remove
+#   kde/install.sh --remove   switch off and remove (the saved layout is kept)
 set -euo pipefail
 cd "$(dirname "$0")"
 command -v kpackagetool6 >/dev/null || { echo "kde/install.sh: kpackagetool6 not found (package kf6-kpackage / kpackagetool6)" >&2; exit 1; }
 kwin() { busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting "$@"; }
+BIN="$HOME/.local/bin"
+UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+DBUS="${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services"
+reload_bus() { busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig >/dev/null || true; }
 
 kwin unloadScript s nero >/dev/null || true
 if [ "${1:-}" = --remove ]; then
   kwriteconfig6 --file kwinrc --group Plugins --key neroEnabled false
   kpackagetool6 --type KWin/Script --remove nero >/dev/null 2>&1 || true
+  systemctl --user stop nero-session.service 2>/dev/null || true
+  rm -f "$BIN/nero-session" "$UNITS/nero-session.service" "$DBUS/io.github.LudaLunizz.Nero.service"
+  systemctl --user daemon-reload
+  reload_bus
   echo "Nero for KDE removed"
   exit 0
 fi
+if [ -z "${SESSION_BIN:-}" ]; then
+  cargo build --release -j "${JOBS:-9}" --manifest-path session/Cargo.toml
+  SESSION_BIN="$(cargo metadata --format-version 1 --no-deps --manifest-path session/Cargo.toml | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')/release/nero-session"
+fi
+mkdir -p "$BIN" "$UNITS" "$DBUS"
+# through a temp name: a running binary cannot be overwritten in place
+install -m 0755 "$SESSION_BIN" "$BIN/.nero-session.new"
+mv -f "$BIN/.nero-session.new" "$BIN/nero-session"
+install -m 0644 session/nero-session.service "$UNITS/nero-session.service"
+install -m 0644 session/io.github.LudaLunizz.Nero.service "$DBUS/io.github.LudaLunizz.Nero.service"
+systemctl --user daemon-reload
+systemctl --user try-restart nero-session.service
+reload_bus
+
 if kpackagetool6 --type KWin/Script --show nero >/dev/null 2>&1; then
   kpackagetool6 --type KWin/Script --upgrade nero-kwin >/dev/null
 else

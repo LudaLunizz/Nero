@@ -1,6 +1,6 @@
 //! `nero-mcp`: an MCP server on stdio for Nero's window API. The AI client starts
-//! it; it calls nero-layout's `io.github.LudaLunizz.Nero.Windows` on the session
-//! bus. Every check on a request is the core's (core/src/api.rs), so this file
+//! it; it calls `io.github.LudaLunizz.Nero.Windows` on the session bus, served by
+//! nero-layout in GNOME Shell or, on KDE Plasma, by nero-session. Every check on a request is the core's (core/src/api.rs), so this file
 //! only maps tools to D-Bus methods.
 //!
 //! ```text
@@ -181,7 +181,7 @@ impl Nero {
 impl ServerHandler for Nero {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
-            "Nero's GNOME windows. Call list_monitors and list_windows first; ids and connectors come from them.",
+            "Nero's windows (GNOME or KDE Plasma). Call list_monitors and list_windows first; ids and connectors come from them.",
         )
     }
 }
@@ -215,7 +215,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let conn = zbus::Connection::session().await?;
-    let bus = WindowsProxy::new(&conn).await?;
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    let bus = WindowsProxy::builder(&conn)
+        .destination(service(&desktop))
+        .build()
+        .await?;
     let server = Nero::new(bus, allow_close)
         .serve(rmcp::transport::stdio())
         .await?;
@@ -223,9 +227,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Who serves the window API: nero-session on KDE Plasma, else GNOME Shell (nero-layout).
+fn service(current_desktop: &str) -> &'static str {
+    if current_desktop
+        .split(':')
+        .any(|d| d.eq_ignore_ascii_case("KDE"))
+    {
+        "io.github.LudaLunizz.Nero"
+    } else {
+        "org.gnome.Shell"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kde_asks_nero_session() {
+        assert_eq!(service("KDE"), "io.github.LudaLunizz.Nero");
+        assert_eq!(service("ubuntu:GNOME"), "org.gnome.Shell");
+        assert_eq!(service(""), "org.gnome.Shell");
+    }
 
     fn names(allow_close: bool) -> Vec<String> {
         let mut n: Vec<_> = Nero::router(allow_close)

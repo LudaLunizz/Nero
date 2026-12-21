@@ -4,6 +4,7 @@
 // what the logic answers.
 import { call } from "./nero.mjs";
 import { holdBegin, holdStep } from "./edgehold.mjs";
+import * as layout from "./layout.mjs";
 
 // KDE's password prompts, by resourceClass (Wayland app id or X11 class,
 // lowercase): polkit, KWallet / ksecretd, GnuPG pinentry, ssh askpass.
@@ -14,7 +15,7 @@ const PROMPTS = new Set([
   "org.kde.ksshaskpass", "ksshaskpass",
 ]);
 
-let env = null; // {workspace, config, dbus, log, areas}
+let env = null; // {workspace, config, dbus, timer, log, qrect, preview, areas}
 let cfg = null;
 let drag = null; // {w, d: hold state, shut}
 let dimOff = false; // we unloaded KWin's dimscreen effect
@@ -123,11 +124,13 @@ function added(w) {
     env.log(`nero: new window ${w.resourceClass}: ${e}`);
   }
   watch(w);
+  layout.added(w);
 }
 
 function removed(w) {
   watched.delete(w); // its signals go with it
   if (drag && drag.w === w) drag = null;
+  layout.removed(w);
 }
 
 function setDim(want) {
@@ -143,11 +146,13 @@ export function start(e) {
   env.workspace.windowAdded.connect(added);
   env.workspace.windowRemoved.connect(removed);
   setDim(cfg.promptDim);
+  layout.start(env, { rect: rect, windows: windows, setFrame: setFrame });
   env.log(`nero: started, screens ${env.workspace.screens.map((o) => o.name).join(" ")}`);
 }
 
 export function stop() {
   if (!env) return;
+  layout.stop();
   env.workspace.windowAdded.disconnect(added);
   env.workspace.windowRemoved.disconnect(removed);
   for (const list of watched.values())
@@ -163,6 +168,7 @@ export function stop() {
 export function reconfigure() {
   readConfig();
   setDim(cfg.promptDim);
+  layout.reconfigure();
 }
 
 // The "Nero: shut the top edge" shortcut, tapped during a drag: KDE's stand-in
