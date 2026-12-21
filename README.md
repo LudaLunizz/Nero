@@ -17,6 +17,7 @@
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
+  <a href="#nero-on-kde-plasma"><b>KDE Plasma</b></a> ·
   <a href="#settings"><b>Settings</b></a> ·
   <a href="#license"><b>License</b></a>
 </p>
@@ -381,6 +382,36 @@ nero taskbar undo                         # put back what setup changed (setting
 ```
 
 </details>
+
+---
+
+## Nero on KDE Plasma
+
+Plasma 6.8 or newer, Wayland. The same Nero as a KWin script, in `kde/`. KWin's
+JavaScript engine has no WebAssembly, so there the core is plain JavaScript,
+checked against the Rust core function by function (`kde/tests/run.sh`). From a
+clone, with cargo and kpackagetool6:
+
+```sh
+kde/install.sh            # the KWin script and nero-session, running at once
+nero-notes/install.sh     # optional: the notes, with a tray icon
+kde/install.sh --remove   # switch off and remove
+```
+
+| On GNOME | On KDE Plasma |
+|---|---|
+| keep-onscreen | the same, password prompts to a chosen screen too |
+| top edge shut with Ctrl | tap Meta+Ctrl+Space while dragging (a KWin script cannot see Ctrl) |
+| nero-layout | the same: saved every minute, put back at login, missing apps started; `nero-session save` and `nero-session restore` |
+| window API, nero-mcp | the same D-Bus API, served by nero-session |
+| nero-workspaces | KDE's own per-monitor desktops, turned on by the installer (4, with the switch OSD) |
+| nero-tiling | KWin's tiles (Meta+T edits, Shift+drag drops into one) plus Nero's auto-tiling, Meta+F fills the free space, Meta+Shift+T retiles a screen |
+| nero-notes eye | a tray icon |
+| taskbar | Plasma's own panel |
+
+Not on KDE yet: the fluid drag preview, spanning tiles, the snap assistant,
+Super+arrow tile moves and window standby. Settings are in System Settings >
+Window Management > KWin Scripts > Nero; turn Nero off and on to apply them.
 
 ---
 
