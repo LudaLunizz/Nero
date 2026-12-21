@@ -37,3 +37,16 @@ jobs:
           dpkg-deb --info dist/nero_*.deb && dpkg-deb --contents dist/nero_*.deb
           rpm -qpi dist/nero-*.rpm && rpm -qpl dist/nero-*.rpm
       - run: glib-compile-schemas --strict --dry-run nero-notes/nero-notes@LudaLunizz/schemas
+  kde:
+    runs-on: ubuntu-24.04
+    # Plasma 6.8 runs on a newer Qt than Ubuntu 24.04 has: KWin's JS engine is tested with Fedora's
+    container: fedora:45
+    steps:
+      - run: dnf install -y --setopt=install_weak_deps=False nodejs qt6-qtdeclarative-devel gcc-c++ cargo rustfmt clippy rust-std-static-wasm32-unknown-unknown python3 pkgconf-pkg-config
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: nero-session (fmt, clippy, tests)
+        working-directory: kde/session
+        run: cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
+      - run: core/build.sh
+      - name: Nero for KDE (node and Qt's V4, the JS core against the wasm)
+        run: kde/tests/run.sh
