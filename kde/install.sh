@@ -63,6 +63,11 @@ if [ -z "$(kcfg Script-nero SavedWorkspaces)" ]; then
   busctl --user call org.kde.KWin /KWin org.kde.KWin reconfigure
 fi
 
+# nero-tiling's logic (GNOME and KDE share it), copied in as core/build.sh copies nero.js
+logic=../nero-tiling/nero-tiling@LudaLunizz/logic.js
+if [ -e "$logic" ]; then cp "$logic" nero-kwin/contents/code/logic.js; fi
+[ -e nero-kwin/contents/code/logic.js ] || { echo "kde/install.sh: $logic not found (run it from the Nero repo)" >&2; exit 1; }
+
 if kpackagetool6 --type KWin/Script --show nero >/dev/null 2>&1; then
   kpackagetool6 --type KWin/Script --upgrade nero-kwin >/dev/null
 else

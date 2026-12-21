@@ -426,6 +426,9 @@ export function reconfigure() {
   if (model) startSaveTimer();
 }
 
+// A restore puts the windows where they were: tiling leaves new ones alone meanwhile.
+export const restoring = () => hooked;
+
 export function added(w) {
   known.add(w);
   // after keep-onscreen's fit, and once the title has settled

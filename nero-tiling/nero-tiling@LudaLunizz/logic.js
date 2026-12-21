@@ -223,10 +223,13 @@ export function withSelected(selected, ws, mon, id) {
 // The one-tile layout: a screen as one plain field.
 export const FULL = { id: "Full", tiles: [{ x: 0, y: 0, width: 1, height: 1, groups: [] }] };
 
+const EPS = 0.002;
+const near = (a, b) => Math.abs(a - b) < EPS;
+
 // layouts with FULL added when none of them is a single whole-screen tile.
 export function withFull(layouts) {
   const whole = (l) => l.tiles?.length === 1 && near(l.tiles[0].x, 0) && near(l.tiles[0].y, 0) && near(l.tiles[0].width, 1) && near(l.tiles[0].height, 1);
-  return layouts.some(whole) ? layouts : [...layouts, { ...FULL, id: layouts.some((l) => l.id === FULL.id) ? "Full screen" : FULL.id }];
+  return layouts.some(whole) ? layouts : [...layouts, Object.assign({}, FULL, { id: layouts.some((l) => l.id === FULL.id) ? "Full screen" : FULL.id })];
 }
 
 // Back to the layout: which tile each window (frames, top of the stack first)
@@ -254,9 +257,8 @@ export function retileAssign(tiles, frames) {
 }
 
 // ---- layout editor model: tiles in 0..1 shares, {x, y, width, height, groups}
-const EPS = 0.002;
-const near = (a, b) => Math.abs(a - b) < EPS;
-const copyTiles = (tiles) => tiles.map((t) => ({ ...t, groups: [...(t.groups ?? [])] }));
+// No object spread or flatMap in this file: KWin's JS engine (Nero on KDE) has neither.
+const copyTiles = (tiles) => tiles.map((t) => Object.assign({}, t, { groups: [...(t.groups ?? [])] }));
 
 // Split tile i at share `at` (x when vertical, else y). The two halves share
 // a new group id: the new line is its own slider.
@@ -264,8 +266,8 @@ export function splitTile(tiles, i, at, vertical) {
   const out = copyTiles(tiles), t = out[i];
   const [pos, len] = vertical ? ["x", "width"] : ["y", "height"];
   if (at <= t[pos] + EPS || at >= t[pos] + t[len] - EPS) return out;
-  const id = Math.max(0, ...out.flatMap((u) => u.groups)) + 1;
-  const b = { ...t, groups: [...t.groups, id] };
+  const id = Math.max(0, ...[].concat(...out.map((u) => u.groups))) + 1;
+  const b = Object.assign({}, t, { groups: [...t.groups, id] });
   b[pos] = at;
   b[len] = t[pos] + t[len] - at;
   t[len] = at - t[pos];
@@ -296,7 +298,7 @@ export function removeTile(tiles, i) {
 export function moveLine(tiles, chain, segments, c, min = 0.03) {
   const out = copyTiles(tiles);
   const [pos, len] = chain.vertical ? ["x", "width"] : ["y", "height"];
-  const prev = [...new Set(segments.flatMap((s) => s.prev))], next = [...new Set(segments.flatMap((s) => s.next))];
+  const prev = [...new Set([].concat(...segments.map((s) => s.prev)))], next = [...new Set([].concat(...segments.map((s) => s.next)))];
   const lo = Math.max(...prev.map((k) => out[k][pos] + min)), hi = Math.min(...next.map((k) => out[k][pos] + out[k][len] - min));
   if (!(lo <= hi)) return out;
   const v = Math.min(Math.max(c, lo), hi);
@@ -355,7 +357,8 @@ export function withScreen(layouts, id, c, on, all) {
     const now = l.screens?.length ? l.screens : all;
     const screens = on ? [...new Set([...now, c])] : now.filter((s) => s !== c);
     if (!screens.length) return l;
-    const { screens: _, ...rest } = l;
-    return all.every((s) => screens.includes(s)) ? rest : { ...rest, screens };
+    const rest = Object.assign({}, l);
+    delete rest.screens;
+    return all.every((s) => screens.includes(s)) ? rest : Object.assign(rest, { screens });
   });
 }

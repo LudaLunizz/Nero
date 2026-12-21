@@ -26,6 +26,10 @@
       <min>0</min>
       <max>1000</max>
     </entry>
+    <entry name="AutoTile" type="Bool">
+      <label>A new window goes into the first free tile of its screen (KWin's tiles, Meta+T edits them)</label>
+      <default>true</default>
+    </entry>
     <entry name="RememberLayout" type="Bool">
       <label>Remember where every app window is and put the windows back after the next login</label>
       <default>true</default>
