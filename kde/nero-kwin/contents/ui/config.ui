@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>NeroConfig</class>
+ <widget class="QWidget" name="NeroConfig">
+  <layout class="QFormLayout" name="form">
+   <item row="0" column="0" colspan="2">
+    <widget class="QCheckBox" name="kcfg_KeepOnScreen">
+     <property name="text"><string>New windows fit their screen (shrunk and moved when they stick out)</string></property>
+    </widget>
+   </item>
+   <item row="1" column="0">
+    <widget class="QLabel" name="promptLabel">
+     <property name="text"><string>Password prompts open on screen:</string></property>
+    </widget>
+   </item>
+   <item row="1" column="1">
+    <widget class="QLineEdit" name="kcfg_PromptScreen">
+     <property name="placeholderText"><string>output name, for example HDMI-A-1 (empty: where KDE puts them)</string></property>
+    </widget>
+   </item>
+   <item row="2" column="0" colspan="2">
+    <widget class="QCheckBox" name="kcfg_PromptDim">
+     <property name="text"><string>Dark overlay behind password prompts</string></property>
+    </widget>
+   </item>
+   <item row="3" column="0" colspan="2">
+    <widget class="QCheckBox" name="kcfg_TopEdgeHold">
+     <property name="text"><string>Top-edge hold: tap the "Nero: shut the top edge" shortcut while dragging to keep the window on this screen</string></property>
+    </widget>
+   </item>
+   <item row="4" column="0">
+    <widget class="QLabel" name="resistLabel">
+     <property name="text"><string>Push-through distance (px):</string></property>
+    </widget>
+   </item>
+   <item row="4" column="1">
+    <widget class="QSpinBox" name="kcfg_HoldResist">
+     <property name="maximum"><number>1000</number></property>
+    </widget>
+   </item>
+   <item row="5" column="0" colspan="2">
+    <widget class="QLabel" name="note">
+     <property name="wordWrap"><bool>true</bool></property>
+     <property name="text"><string>Changes take effect when Nero is turned off and on again in KWin Scripts, or at the next login.</string></property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+</ui>

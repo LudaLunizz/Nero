@@ -1,0 +1,16 @@
+{
+  "KPlugin": {
+    "Id": "nero",
+    "Name": "Nero",
+    "Description": "Nero for KDE Plasma: new windows fit their screen, password prompts on a chosen screen, top-edge hold. Part of Nero, MIT.",
+    "Version": "0.2.38",
+    "License": "MIT",
+    "Authors": [{ "Name": "LudaLunizz" }],
+    "Website": "https://github.com/LudaLunizz/Nero",
+    "EnabledByDefault": false
+  },
+  "KPackageStructure": "KWin/Script",
+  "X-Plasma-API": "declarativescript",
+  "X-Plasma-MainScript": "ui/main.qml",
+  "X-KDE-ConfigModule": "kwin/effects/configs/kcm_kwin4_genericscripted"
+}
