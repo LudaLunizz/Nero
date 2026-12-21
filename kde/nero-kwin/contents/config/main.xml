@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name="kwinrc"/>
+  <group name="Script-nero">
+    <entry name="KeepOnScreen" type="Bool">
+      <label>A new window that sticks out of its screen is shrunk and moved to fit</label>
+      <default>true</default>
+    </entry>
+    <entry name="PromptScreen" type="String">
+      <label>Screen (output name, for example HDMI-A-1) where password prompts open; empty: where KDE puts them</label>
+      <default></default>
+    </entry>
+    <entry name="PromptDim" type="Bool">
+      <label>Dark overlay behind password prompts (KWin's Dim Screen for Administrator Mode effect)</label>
+      <default>true</default>
+    </entry>
+    <entry name="TopEdgeHold" type="Bool">
+      <label>A window dragged up into the screen above stops at the top edge while the top is shut (shortcut "Nero: shut the top edge")</label>
+      <default>true</default>
+    </entry>
+    <entry name="HoldResist" type="Int">
+      <label>Pixels the pointer can push past a held edge before the window goes through (a hold that can be pushed through)</label>
+      <default>100</default>
+      <min>0</min>
+      <max>1000</max>
+    </entry>
+  </group>
+</kcfg>

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build and install Nero Notes for this user:
 #   ~/.local/bin/nero-notes, the nero-notes.service user unit (started now and at
-#   login), and the nero-notes@LudaLunizz shell extension (the eye in the top bar).
+#   login), and on GNOME the nero-notes@LudaLunizz shell extension (the eye in the
+#   top bar; elsewhere nero-notes shows a tray icon itself).
 #   ./install.sh --uninstall   remove them again (your notes stay)
 # Notes live in ~/.local/share/nero-notes; this script never touches them.
 set -Eeuo pipefail
@@ -30,6 +31,13 @@ mv -f "$BIN/.nero-notes.new" "$BIN/nero-notes"
 install -m 0644 nero-notes.service "$UNITS/nero-notes.service"
 systemctl --user daemon-reload
 systemctl --user enable nero-notes.service
+
+# off GNOME (KDE Plasma) there is no extension: nero-notes shows its own tray icon
+if ! command -v gnome-shell >/dev/null; then
+  echo "Installed $BIN/nero-notes and nero-notes.service (enabled); its tray icon stands in for the GNOME eye."
+  echo "Start the notes: systemctl --user start nero-notes.service"
+  exit 0
+fi
 
 # the extension: staged next to the extensions folder, then swapped in by rename (the
 # running shell keeps the files it loaded). Not inside it: GNOME tries every folder

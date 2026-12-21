@@ -9,6 +9,7 @@ mod notes;
 mod quit;
 mod store;
 mod theme;
+mod tray;
 mod x11;
 
 const HELP: &str = "\
@@ -278,6 +279,10 @@ fn serve() {
         /* all = */ false, /* notes = */ true, /* board = */ true,
     );
     println!("nero-notes: opened {n} note(s)");
+    // off GNOME the tray icon stands in for the eye extension
+    if tray::wanted(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default()) {
+        tray::start();
+    }
     while !quit::requested() {
         std::thread::sleep(std::time::Duration::from_millis(250));
     }

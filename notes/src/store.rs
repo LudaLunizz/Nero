@@ -434,12 +434,17 @@ pub fn read_note_opacity() -> Option<f32> {
 /// Set the note opacity for every note (Alt + wheel on a note), as the extension does.
 /// The other keys (the board's) are kept.
 pub fn write_note_opacity(o: f32) -> io::Result<()> {
+    write_setting("opacity", clamp_note_opacity(o).into())
+}
+
+/// Set one key of settings.json; the other keys are kept.
+pub fn write_setting(key: &str, value: serde_json::Value) -> io::Result<()> {
     let mut map: serde_json::Map<String, serde_json::Value> = fs::read(settings_file())
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
-        // lint-allow(result-to-default): no file or a half-written one: only the opacity then
+        // lint-allow(result-to-default): no file or a half-written one: only this key then
         .unwrap_or_default();
-    map.insert("opacity".into(), clamp_note_opacity(o).into());
+    map.insert(key.into(), value);
     let mut bytes = serde_json::to_vec(&map).map_err(io::Error::other)?;
     bytes.push(b'\n');
     write_atomic(&settings_file(), &bytes)
