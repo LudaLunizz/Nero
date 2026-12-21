@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0238"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0239"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -35,20 +35,21 @@ inside the shell with zero daemons and zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.38
+## What's new in 0.2.39
 
-**Top edge: only the layout bar stops a plain drag; Ctrl keeps the top shut** (#204, PR #205).
+**Nero on KDE Plasma** (#207, PR #208).
 
-- Dragging a window up off a screen into the one above, only the layout bar
-  stops it, once, so you can drop it on a layout; pull back and push again to
-  go through. Beside the bar, and coming down onto a screen, the drag goes
-  straight on.
-- Hold Ctrl and the whole top edge stays shut: the window stays on the top row,
-  where dropping it fills the screen.
-- No full-screen preview flashes when a plain drag passes under another screen,
-  and the layout bar fades out instead of popping away.
+- Nero now runs on KDE Plasma 6 (Wayland) as a KWin script, with the Rust core
+  rewritten in plain JS: keep-on-screen, password prompts on the screen you
+  pick, the top-edge hold, auto-tiling on KWin's own tiles, *Meta+F* to fill
+  free space and *Meta+Shift+T* to retile.
+- `nero-session` brings back the saved layout at login (and starts apps that
+  are missing) and serves the window API, so `nero-mcp` works on both desktops.
+- Per-monitor desktops, and a tray icon for Nero Notes.
+- See [Nero on KDE Plasma](#nero-on-kde-plasma) to install it. On GNOME nothing
+  changes.
 
-[Release notes 0.2.38](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.38) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
+[Release notes 0.2.39](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.39) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
 
 ---
 
