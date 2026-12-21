@@ -5,6 +5,7 @@
 import { call } from "./nero.mjs";
 import { holdBegin, holdStep } from "./edgehold.mjs";
 import * as layout from "./layout.mjs";
+import * as tiling from "./tiling.mjs";
 
 // KDE's password prompts, by resourceClass (Wayland app id or X11 class,
 // lowercase): polkit, KWallet / ksecretd, GnuPG pinentry, ssh askpass.
@@ -42,6 +43,7 @@ function readConfig() {
     promptDim: !!c("PromptDim", true),
     topHold: !!c("TopEdgeHold", true),
     resist: Number(c("HoldResist", 100)),
+    autoTile: !!c("AutoTile", true),
   };
 }
 
@@ -125,6 +127,15 @@ function added(w) {
   }
   watch(w);
   layout.added(w);
+  if (!layout.restoring()) tryLog("auto-tiling", () => tiling.added(w));
+}
+
+function tryLog(what, fn) {
+  try {
+    fn();
+  } catch (e) {
+    env.log(`nero: ${what}: ${e}`);
+  }
 }
 
 function removed(w) {
@@ -146,13 +157,16 @@ export function start(e) {
   env.workspace.windowAdded.connect(added);
   env.workspace.windowRemoved.connect(removed);
   setDim(cfg.promptDim);
-  layout.start(env, { rect: rect, windows: windows, setFrame: setFrame });
+  const helpers = { rect: rect, windows: windows, setFrame: setFrame };
+  layout.start(env, helpers);
+  tiling.start(env, helpers, () => cfg);
   env.log(`nero: started, screens ${env.workspace.screens.map((o) => o.name).join(" ")}`);
 }
 
 export function stop() {
   if (!env) return;
   layout.stop();
+  tiling.stop();
   env.workspace.windowAdded.disconnect(added);
   env.workspace.windowRemoved.disconnect(removed);
   for (const list of watched.values())
@@ -173,6 +187,10 @@ export function reconfigure() {
 
 // The "Nero: shut the top edge" shortcut, tapped during a drag: KDE's stand-in
 // for holding Ctrl on GNOME (a script cannot see modifiers). Taps toggle.
+// The "Nero: fill free space" and "Nero: retile the screen" shortcuts.
+export const fill = () => tryLog("fill free space", tiling.fill);
+export const retile = () => tryLog("retile", tiling.retile);
+
 export function shutKey() {
   if (drag) drag.shut = !drag.shut;
 }

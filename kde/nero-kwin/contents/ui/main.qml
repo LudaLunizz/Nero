@@ -73,6 +73,20 @@ Item {
     }
 
     ShortcutHandler {
+        name: "Nero Fill Free Space"
+        text: "Nero: the active window fills the free space around it"
+        sequence: "Meta+F"
+        onActivated: Nero.fill()
+    }
+
+    ShortcutHandler {
+        name: "Nero Retile Screen"
+        text: "Nero: put the windows of the screen under the pointer back into its tiles"
+        sequence: "Meta+Shift+T"
+        onActivated: Nero.retile()
+    }
+
+    ShortcutHandler {
         name: "Nero Shut Top Edge"
         text: "Nero: shut the top edge (tap while dragging a window)"
         sequence: "Meta+Ctrl+Space"

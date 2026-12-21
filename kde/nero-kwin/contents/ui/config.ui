@@ -39,59 +39,64 @@
     </widget>
    </item>
    <item row="5" column="0" colspan="2">
+    <widget class="QCheckBox" name="kcfg_AutoTile">
+     <property name="text"><string>Auto-tiling: a new window goes into the first free tile of its screen (Meta+T edits the tiles, Shift+drag drops a window into one)</string></property>
+    </widget>
+   </item>
+   <item row="6" column="0" colspan="2">
     <widget class="QCheckBox" name="kcfg_RememberLayout">
      <property name="text"><string>Remember the window layout and put it back after the next login</string></property>
     </widget>
    </item>
-   <item row="6" column="0">
+   <item row="7" column="0">
     <widget class="QLabel" name="skipLabel">
      <property name="text"><string>Apps to leave alone:</string></property>
     </widget>
    </item>
-   <item row="6" column="1">
+   <item row="7" column="1">
     <widget class="QLineEdit" name="kcfg_SkipApps">
      <property name="placeholderText"><string>org.kde.dolphin.desktop, firefox.desktop</string></property>
     </widget>
    </item>
-   <item row="7" column="0" colspan="2">
+   <item row="8" column="0" colspan="2">
     <widget class="QCheckBox" name="kcfg_LaunchApps">
      <property name="text"><string>Start saved apps that did not open a window by themselves</string></property>
     </widget>
    </item>
-   <item row="8" column="0">
+   <item row="9" column="0">
     <widget class="QLabel" name="LaunchDelayLabel">
      <property name="text"><string>Start them after (s):</string></property>
     </widget>
    </item>
-   <item row="8" column="1">
+   <item row="9" column="1">
     <widget class="QSpinBox" name="kcfg_LaunchDelay">
      <property name="minimum"><number>0</number></property>
      <property name="maximum"><number>600</number></property>
     </widget>
    </item>
-   <item row="9" column="0">
+   <item row="10" column="0">
     <widget class="QLabel" name="RestoreSecondsLabel">
      <property name="text"><string>Put new windows back for (s):</string></property>
     </widget>
    </item>
-   <item row="9" column="1">
+   <item row="10" column="1">
     <widget class="QSpinBox" name="kcfg_RestoreSeconds">
      <property name="minimum"><number>10</number></property>
      <property name="maximum"><number>1800</number></property>
     </widget>
    </item>
-   <item row="10" column="0">
+   <item row="11" column="0">
     <widget class="QLabel" name="SaveIntervalLabel">
      <property name="text"><string>Save every (s):</string></property>
     </widget>
    </item>
-   <item row="10" column="1">
+   <item row="11" column="1">
     <widget class="QSpinBox" name="kcfg_SaveInterval">
      <property name="minimum"><number>10</number></property>
      <property name="maximum"><number>3600</number></property>
     </widget>
    </item>
-   <item row="11" column="0" colspan="2">
+   <item row="12" column="0" colspan="2">
     <widget class="QLabel" name="note">
      <property name="wordWrap"><bool>true</bool></property>
      <property name="text"><string>Changes take effect when Nero is turned off and on again in KWin Scripts, or at the next login.</string></property>

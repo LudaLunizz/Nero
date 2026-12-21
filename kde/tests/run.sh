@@ -15,6 +15,8 @@ if [ ! -x "$V4" ] || [ kde/tests/v4run.cpp -nt "$V4" ]; then
     echo "SKIP V4: Qt6Qml development files not found (qt6-declarative-dev)"; V4=
   fi
 fi
+# nero-tiling's logic.js, as kde/install.sh copies it in
+cp nero-tiling/nero-tiling@LudaLunizz/logic.js kde/nero-kwin/contents/code/logic.js
 for t in kde/tests/test-*.mjs kde/tests/core-*-unit.mjs; do
   [ -e "$t" ] || continue
   r=$(node -e "import('./$t').then(m => console.log(m.main()))" 2>&1) || true
