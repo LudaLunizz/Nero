@@ -95,7 +95,7 @@ pub fn import_planner() -> Result<Report, String> {
         match copied {
             Ok(()) => report.copied += 1,
             Err(e) => {
-                eprintln!("nero-notes: note {id} not imported ({e})");
+                elog!("nero-notes: note {id} not imported ({e})");
                 report.failed += 1;
             }
         }

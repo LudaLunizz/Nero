@@ -1,6 +1,6 @@
 // core/tests/core.rs for the tiling maths, ported to the JS core (core-tiling.mjs).
 // Runs in node and in Qt's V4 (kde/tests/run.sh). main() -> "OK n" | "FAIL ...".
-// Left out: touching_rects, group_line and linked_min (not in the ABI, not ported),
+// Left out: linked_min (not in the ABI, not ported),
 // and the koFit / layout / version / unknown-function parts of the JSON tests
 // (core-model.mjs and nero.mjs).
 import { fns, isTileVacant, openSpaceAt, findChains, isAdjacent, isCollinear, reach, clampEdge, hypot } from "../nero-kwin/contents/code/core-tiling.mjs";

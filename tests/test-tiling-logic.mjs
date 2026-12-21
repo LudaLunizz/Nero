@@ -28,7 +28,7 @@ eq("placeNew keeps the inner gap", placeNew(GAP, [GAP[0]], wa, 10), GAP[1]);
 print("test-logic: all passed");
 
 // drag: tile under the pointer, span, fluid shape, restore size
-import { tileAt, spanRect, dropTarget, restoreRect } from "../nero-tiling/nero-tiling@LudaLunizz/logic.js";
+import { tileAt, spanRect, dropTarget, restoreRect, fillRect } from "../nero-tiling/nero-tiling@LudaLunizz/logic.js";
 const q = { id: "q", tiles: [{ x: 0, y: 0, width: 0.5, height: 0.5 }, { x: 0.5, y: 0, width: 0.5, height: 0.5 }, { x: 0, y: 0.5, width: 0.5, height: 0.5 }, { x: 0.5, y: 0.5, width: 0.5, height: 0.5 }] };
 const A = R(0, 0, 2000, 1000), Q = tileRects(q, A);
 eq("tileAt", tileAt(Q, { x: 1500, y: 700 }), 3);
@@ -41,7 +41,15 @@ eq("dropTarget off-layout", dropTarget(Q, [], A, { x: -5, y: 10 }), null);
 eq("dropTarget over window", dropTarget(Q, [R(0, 0, 900, 400)], A, { x: 100, y: 100 }), Q[0]);
 const fluid = dropTarget(Q, [], A, { x: 100, y: 100 });
 if (!(fluid.width >= Q[0].width && fluid.height >= Q[0].height)) throw new Error(`fluid shape smaller than its tile: ${JSON.stringify(fluid)}`);
+// gaps: the fluid shape keeps the tiles' gap to the screen edge (outer 4 + inner 8 / 2)
+const fluidGap = dropTarget(tileRects(q, A, 8, 4), [], A, { x: 100, y: 100 }, -1, 8, 4);
+eq("dropTarget keeps the edge gap", [fluidGap.x, fluidGap.y], [8, 8]);
 eq("restoreRect keeps pointer share", restoreRect(R(0, 0, 1000, 800), R(0, 0, 400, 300), { x: 250, y: 10 }), R(150, 0, 400, 300));
+// Fill free space with gaps: inner gap to the neighbour, edge gap as the tiles
+eq("fillRect no gaps", fillRect(R(100, 100, 200, 200), [R(600, 0, 400, 1000)], R(0, 0, 1000, 1000)), R(0, 0, 600, 1000));
+eq("fillRect gaps", fillRect(R(100, 100, 200, 200), [R(600, 0, 400, 1000)], R(0, 0, 1000, 1000), 8, 4), R(8, 8, 584, 984));
+// a neighbour already flush against it still stops it with a gap wider than the core's 10 px tolerance
+eq("fillRect flush neighbour, wide gap", fillRect(R(100, 100, 500, 200), [R(600, 0, 400, 1000)], R(0, 0, 1000, 1000), 16, 0), R(8, 8, 576, 984));
 print("test-logic drag: all passed");
 
 // screen edges
@@ -137,7 +145,10 @@ print("test-logic keyboard: all passed");
 import { withSelected } from "../nero-tiling/nero-tiling@LudaLunizz/logic.js";
 eq("withSelected replaces", withSelected([["a", "b"]], 0, 1, "c"), [["a", "c"]]);
 eq("withSelected new workspace row copies workspace 0", withSelected([["a", "b"]], 2, 0, "c"), [["a", "b"], [], ["c"]]);
-eq("withSelected new monitor", withSelected([["a"]], 0, 2, "c"), [["a", "c", "c"]]);
+// monitor 1 had no pick: it keeps falling back to the first layout, not to c
+eq("withSelected new monitor", withSelected([["a"]], 0, 2, "c"), [["a", "", "c"]]);
+eq("withSelected fresh install", withSelected([], 0, 1, "B"), [["", "B"]]);
+eq("withSelected fresh install: monitor 0 keeps the first layout", layoutFor(L, withSelected([], 0, 1, "rows"), 0, 0).id, "half");
 const before = [["a", "b"]];
 withSelected(before, 0, 0, "z");
 eq("withSelected leaves its input alone", before, [["a", "b"]]);

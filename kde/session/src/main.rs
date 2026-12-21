@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use zbus::fdo;
 
 const NAME: &str = "io.github.LudaLunizz.Nero";
@@ -54,6 +54,8 @@ struct Hub {
     tx: mpsc::UnboundedSender<(u64, String)>,
     rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<(u64, String)>>,
     pending: Mutex<HashMap<u64, oneshot::Sender<Answer>>>,
+    /// Counts `Next` calls: a new one ends the one before (its script may be gone).
+    polls: watch::Sender<u64>,
 }
 
 impl Hub {
@@ -64,6 +66,7 @@ impl Hub {
             tx,
             rx: tokio::sync::Mutex::new(rx),
             pending: Mutex::new(HashMap::new()),
+            polls: watch::Sender::new(0),
         }
     }
 
@@ -85,22 +88,35 @@ impl Hub {
         }
     }
 
-    /// The next call for the script, or `{}` after `POLL` without one. A call its caller
-    /// gave up on is dropped: a late Place would move a window long after it was asked.
+    /// The next call for the script, or `{}` after `POLL` without one or when a newer
+    /// `Next` came. A call its caller gave up on is dropped: a late Place would move a
+    /// window long after it was asked.
     async fn next(&self) -> String {
-        let mut rx = self.rx.lock().await;
         let until = tokio::time::Instant::now() + POLL;
-        while let Ok(Some((id, call))) = tokio::time::timeout_at(until, rx.recv()).await {
-            if lock(&self.pending).contains_key(&id) {
-                return call;
+        self.polls.send_modify(|n| *n += 1);
+        let mut newer = self.polls.subscribe();
+        let wait = async {
+            let mut rx = self.rx.lock().await;
+            // recv is None only once every sender is gone, and the hub holds one
+            while let Some((id, call)) = rx.recv().await {
+                if lock(&self.pending).contains_key(&id) {
+                    return call;
+                }
             }
+            "{}".into()
+        };
+        tokio::select! {
+            biased;
+            _ = newer.changed() => "{}".into(),
+            call = wait => call,
+            () = tokio::time::sleep_until(until) => "{}".into(),
         }
-        "{}".into()
     }
 
     /// The script's answer: `{"id": n, "ok": "text"}` or `{"id": n, "err": "why"}`.
     fn reply(&self, text: &str) -> fdo::Result<()> {
         let v: Value =
+            // lint-allow(flattened-error): a D-Bus error reply carries only a text message
             serde_json::from_str(text).map_err(|e| fdo::Error::InvalidArgs(e.to_string()))?;
         let id = v["id"]
             .as_u64()
@@ -154,9 +170,48 @@ impl Windows {
 /// What only the KWin script calls (and `save` / `restore` from the command line).
 struct Session {
     hub: Arc<Hub>,
-    /// KWin processes that said hello: a second hello (the script turned off and on) is
-    /// not a login.
+    /// KWin processes whose script got its hello answer (it polls `Next` after it): a
+    /// later hello (the script turned off and on) is not a login, a retried one is.
     greeted: Mutex<HashSet<u32>>,
+}
+
+/// The process id of a call's sender.
+async fn sender_pid(hdr: &zbus::message::Header<'_>, conn: &zbus::Connection) -> Option<u32> {
+    let s = hdr.sender()?;
+    let bus = fdo::DBusProxy::new(conn).await.ok()?;
+    bus.get_connection_unix_process_id(s.to_owned().into())
+        .await
+        .ok()
+}
+
+/// A small file's text; None if it is missing, and logged if it cannot be read.
+fn read_or_log(path: &Path) -> Option<String> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            eprintln!("nero-session: cannot read {}: {e}", path.display());
+            None
+        }
+    }
+}
+
+/// Hello's file work, off the async runtime: the saved layout, and whether this is a
+/// login (then the layout is also kept as layout.prev.json).
+fn hello_facts(pid: Option<u32>, first: bool) -> (Option<String>, bool) {
+    let stat = pid.and_then(|p| read_or_log(Path::new(&format!("/proc/{p}/stat"))));
+    let uptime = read_or_log(Path::new("/proc/uptime"));
+    let at_login =
+        nero_core::layout_model::at_login(!first, false, stat.as_deref(), uptime.as_deref());
+    let file = read_layout();
+    if at_login && file.is_some() {
+        // keep the layout of the last session apart, in case the new one is not wanted
+        let f = layout_file();
+        if let Err(e) = std::fs::copy(&f, f.with_file_name("layout.prev.json")) {
+            eprintln!("nero-session: no copy of the last layout: {e}");
+        }
+    }
+    (file, at_login)
 }
 
 #[zbus::interface(name = "io.github.LudaLunizz.Nero.Session")]
@@ -168,27 +223,12 @@ impl Session {
         #[zbus(header)] hdr: zbus::message::Header<'_>,
         #[zbus(connection)] conn: &zbus::Connection,
     ) -> fdo::Result<String> {
-        let pid = match hdr.sender() {
-            Some(s) => fdo::DBusProxy::new(conn)
-                .await?
-                .get_connection_unix_process_id(s.to_owned().into())
-                .await
-                .ok(),
-            None => None,
-        };
-        let first = pid.is_some_and(|p| lock(&self.greeted).insert(p));
-        let stat = pid.and_then(|p| std::fs::read_to_string(format!("/proc/{p}/stat")).ok());
-        let uptime = std::fs::read_to_string("/proc/uptime").ok();
-        let at_login =
-            nero_core::layout_model::at_login(!first, false, stat.as_deref(), uptime.as_deref());
-        let file = read_layout();
-        if at_login && file.is_some() {
-            // keep the layout of the last session apart, in case the new one is not wanted
-            let f = layout_file();
-            if let Err(e) = std::fs::copy(&f, f.with_file_name("layout.prev.json")) {
-                eprintln!("nero-session: no copy of the last layout: {e}");
-            }
-        }
+        let pid = sender_pid(&hdr, conn).await;
+        let first = pid.is_some_and(|p| !lock(&self.greeted).contains(&p));
+        let (file, at_login) = tokio::task::spawn_blocking(move || hello_facts(pid, first))
+            .await
+            // lint-allow(flattened-error): a D-Bus error reply carries only a text message
+            .map_err(|e| fdo::Error::Failed(format!("hello failed: {e}")))?;
         Ok(json!({"file": file, "atLogin": at_login}).to_string())
     }
 
@@ -199,10 +239,19 @@ impl Session {
 
     fn save(&self, text: String) -> fdo::Result<()> {
         write_private(&layout_file(), text.as_bytes())
+            // lint-allow(flattened-error): a D-Bus error reply carries only a text message
             .map_err(|e| fdo::Error::Failed(format!("cannot save the layout: {e}")))
     }
 
-    async fn next(&self) -> String {
+    async fn next(
+        &self,
+        #[zbus(header)] hdr: zbus::message::Header<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
+    ) -> String {
+        // the script got its hello answer: from now on its KWin is greeted
+        if let Some(p) = sender_pid(&hdr, conn).await {
+            lock(&self.greeted).insert(p);
+        }
         self.hub.next().await
     }
 
@@ -215,6 +264,7 @@ impl Session {
     /// (apps without a desktop file left out, as GNOME does).
     fn apps(&self, ids: String) -> fdo::Result<String> {
         let ids: Vec<String> =
+            // lint-allow(flattened-error): a D-Bus error reply carries only a text message
             serde_json::from_str(&ids).map_err(|e| fdo::Error::InvalidArgs(e.to_string()))?;
         let apps: Vec<Value> = ids
             .iter()
@@ -229,6 +279,7 @@ impl Session {
     /// Start these apps (desktop file ids) the way Plasma's launcher does.
     fn launch(&self, ids: String) -> fdo::Result<()> {
         let ids: Vec<String> =
+            // lint-allow(flattened-error): a D-Bus error reply carries only a text message
             serde_json::from_str(&ids).map_err(|e| fdo::Error::InvalidArgs(e.to_string()))?;
         for id in ids {
             let name = id.strip_suffix(".desktop").unwrap_or(&id);
@@ -283,7 +334,7 @@ fn layout_file() -> PathBuf {
 }
 
 fn read_layout() -> Option<String> {
-    std::fs::read_to_string(layout_file()).ok()
+    read_or_log(&layout_file())
 }
 
 /// Replace `path` as a whole (a crash leaves the old file or the new one, never half),
@@ -326,7 +377,7 @@ fn find_app(id: &str) -> Option<PathBuf> {
 
 /// The keys of a desktop file's [Desktop Entry] group (no localized ones).
 fn desktop_entry(path: &Path) -> Option<HashMap<String, String>> {
-    Some(parse_entry(&std::fs::read_to_string(path).ok()?))
+    Some(parse_entry(&read_or_log(path)?))
 }
 
 fn parse_entry(text: &str) -> HashMap<String, String> {
@@ -364,30 +415,48 @@ fn first_word(exec: &str) -> Option<String> {
     (quote.is_none() && !out.is_empty()).then_some(out)
 }
 
-/// The session's autostart entries, as nero-layout reads them on GNOME.
+/// Whether a desktop file is meant for the desktop `current` (XDG_CURRENT_DESKTOP, a
+/// `:` list) by its OnlyShowIn / NotShowIn (`;` lists).
+fn shown_in(keys: &HashMap<String, String>, current: &str) -> bool {
+    let mine = |list: &String| {
+        list.split(';')
+            .any(|d| !d.is_empty() && current.split(':').any(|c| c.eq_ignore_ascii_case(d)))
+    };
+    keys.get("OnlyShowIn").is_none_or(mine) && !keys.get("NotShowIn").is_some_and(mine)
+}
+
+/// The session's autostart entries, as nero-layout reads them on GNOME; one for another
+/// desktop counts as not enabled, since Plasma does not start it.
 fn autostart_entries() -> Vec<Value> {
+    let current = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let dirs = std::iter::once(env_dir("XDG_CONFIG_HOME", ".config"))
         .chain(env_dirs("XDG_CONFIG_DIRS", "/etc/xdg"))
         .map(|d| d.join("autostart"));
     let mut out = Vec::new();
     for dir in dirs {
-        let Ok(list) = std::fs::read_dir(&dir) else {
-            continue;
+        let list = match std::fs::read_dir(&dir) {
+            Ok(list) => list,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                eprintln!("nero-session: cannot read {}: {e}", dir.display());
+                continue;
+            }
         };
         for e in list.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if !name.ends_with(".desktop") {
                 continue;
             }
+            // unreadable: desktop_entry logged why
             let Some(keys) = desktop_entry(&e.path()) else {
-                eprintln!("nero-session: autostart entry {name} skipped: unreadable");
                 continue;
             };
             let get = |k: &str| keys.get(k).map(String::as_str);
             out.push(json!({
                 "name": name,
                 "hidden": get("Hidden") == Some("true"),
-                "enabled": get("X-GNOME-Autostart-enabled") != Some("false"),
+                "enabled": get("X-GNOME-Autostart-enabled") != Some("false")
+                    && shown_in(&keys, &current),
                 "exec": get("Exec").and_then(first_word),
             }));
         }
@@ -442,8 +511,13 @@ async fn main() {
         }
     };
     if let Err(e) = r {
+        // zbus 6 gives a refusal (org.freedesktop.DBus.Error.Failed) as FDO(Failed)
         let msg = match e {
             zbus::Error::MethodError(_, Some(m), _) => m,
+            zbus::Error::FDO(e) => match *e {
+                fdo::Error::Failed(m) => m,
+                e => e.to_string(),
+            },
             e => e.to_string(),
         };
         eprintln!("nero-session: {msg}");
@@ -500,5 +574,40 @@ mod tests {
         assert!(asked.await.unwrap().is_err());
         // idle: an empty call after POLL
         assert_eq!(hub.next().await, "{}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn newer_next_ends_the_old_one() {
+        let hub = Arc::new(Hub::new());
+        let h = hub.clone();
+        let old = tokio::spawn(async move { h.next().await });
+        tokio::task::yield_now().await;
+        let h = hub.clone();
+        let new = tokio::spawn(async move { h.next().await });
+        // the old one ends at once, without waiting for POLL
+        let t = tokio::time::Instant::now();
+        assert_eq!(old.await.unwrap(), "{}");
+        assert_eq!(t.elapsed(), Duration::ZERO);
+        // and the next call goes to the new one
+        let h = hub.clone();
+        let asked = tokio::spawn(async move { h.ask("list", Value::Null).await });
+        let call: Value = serde_json::from_str(&new.await.unwrap()).unwrap();
+        assert_eq!(call["method"], "list");
+        hub.reply(&json!({"id": call["id"], "ok": "[]"}).to_string())
+            .unwrap();
+        assert_eq!(asked.await.unwrap().unwrap(), "[]");
+    }
+
+    #[test]
+    fn only_and_not_show_in() {
+        let keys = |text: &str| parse_entry(&format!("[Desktop Entry]\n{text}"));
+        assert!(shown_in(&keys(""), "KDE"));
+        assert!(shown_in(&keys("OnlyShowIn=GNOME;KDE;"), "KDE"));
+        assert!(!shown_in(&keys("OnlyShowIn=GNOME;"), "KDE"));
+        assert!(!shown_in(&keys("NotShowIn=KDE;"), "KDE"));
+        assert!(shown_in(&keys("NotShowIn=GNOME;"), "KDE"));
+        // XDG_CURRENT_DESKTOP may name several, case aside
+        assert!(shown_in(&keys("OnlyShowIn=Unity;"), "ubuntu:unity"));
+        assert!(!shown_in(&keys("OnlyShowIn=X;"), ""));
     }
 }

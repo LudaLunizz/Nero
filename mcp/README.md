@@ -1,6 +1,6 @@
 # nero-mcp
 
-An MCP server for Nero's windows. An AI client (Claude Code, or any MCP client) starts it over stdio. It calls the window API that the **Nero Layout** extension exports on the session bus. It opens no network port.
+An MCP server for Nero's windows. An AI client (Claude Code, or any MCP client) starts it over stdio. It calls the window API on the session bus: on GNOME the **Nero Layout** extension serves it, on KDE Plasma `nero-session` does. `nero-mcp` picks the one for `XDG_CURRENT_DESKTOP`. It opens no network port.
 
 ```sh
 cargo build --release --locked      # target/release/nero-mcp
@@ -17,13 +17,15 @@ claude mcp add nero -- /path/to/nero-mcp
 
 ## The D-Bus interface
 
-`io.github.LudaLunizz.Nero.Windows` at `/io/github/LudaLunizz/Nero/Windows` on `org.gnome.Shell`:
+`io.github.LudaLunizz.Nero.Windows` at `/io/github/LudaLunizz/Nero/Windows`, on the bus name `org.gnome.Shell` (GNOME) or `io.github.LudaLunizz.Nero` (KDE Plasma, `nero-session`):
 
 ```text
 ListWindows() -> s json        ListMonitors() -> s json
 Place(t id, s connector, d x, d y, d width, d height)
-Act(t id, s action)            focus | maximize | unmaximize | minimize | close
+Act(t id, s action)            focus | maximize | unmaximize | minimize | close | standby | wake
 ```
+
+`standby` and `wake` work only on GNOME, while nero-layout's window standby setting is on. nero-mcp has no tool for them.
 
 The core (`core/src/api.rs`) checks every request. A refused request comes back as a D-Bus error with the reason, and nero-mcp passes that reason to the model as a tool error.
 

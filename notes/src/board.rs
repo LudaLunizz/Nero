@@ -220,8 +220,23 @@ fn of_path(p: PathBuf) -> Pasted {
     } else if p.is_file() {
         Pasted::File(p)
     } else {
-        Pasted::Link(format!("file://{}", p.display()))
+        Pasted::Link(file_url(&p))
     }
+}
+
+/// A file:// address for `p`: `%`, `#` and `?` encoded, or xdg-open reads them as an
+/// escape, a fragment or a query and opens nothing.
+fn file_url(p: &Path) -> String {
+    let mut url = String::from("file://");
+    for c in p.display().to_string().chars() {
+        match c {
+            '%' => url.push_str("%25"),
+            '#' => url.push_str("%23"),
+            '?' => url.push_str("%3F"),
+            c => url.push(c),
+        }
+    }
+    url
 }
 
 fn classify(text: &str) -> Option<Pasted> {
@@ -280,9 +295,31 @@ fn save_picture(dir: &Path, id: &str, img: image::RgbaImage) -> std::io::Result<
         &path,
         &crate::crypt::seal_file(&store::label_of(&path), &png)?,
     )?;
-    let (w, h) = (img.width() as f32, img.height() as f32);
-    let k = (400.0 / w.max(h)).min(1.0);
-    Ok([w * k, h * k])
+    Ok(picture_card(img.width() as f32, img.height() as f32))
+}
+
+/// A picture file decoded and turned upright: phone photos are stored sideways with an
+/// EXIF orientation, and only the turned pixels are kept.
+fn decode_picture(b: &[u8]) -> image::ImageResult<image::DynamicImage> {
+    use image::ImageDecoder as _;
+    let mut dec = image::ImageReader::new(std::io::Cursor::new(b))
+        .with_guessed_format()?
+        .into_decoder()?;
+    // a broken EXIF block leaves the picture as stored, it does not refuse it
+    let orientation = dec
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(dec)?;
+    img.apply_orientation(orientation);
+    Ok(img)
+}
+
+/// The card size for a `w` x `h` picture: at most 400 across, small ones grown to 80
+/// wide (the grip's minimum) where that keeps them within 400, plus the bar above the
+/// picture so none of it is cut off.
+fn picture_card(w: f32, h: f32) -> [f32; 2] {
+    let k = (400.0 / w.max(h)).min(1.0).max((80.0 / w).min(400.0 / h));
+    [w * k, h * k + BAR]
 }
 
 fn read_picture(dir: &Path, id: &str) -> std::io::Result<image::RgbaImage> {
@@ -445,16 +482,18 @@ pub fn run_board() -> eframe::Result {
     let hide_seen = marker_time(BOARD_HIDE_MARKER);
     // the notes folder too: the hide marker is watched there
     if let Err(e) = std::fs::create_dir_all(store::notes_dir()) {
-        eprintln!(
+        elog!(
             "nero-notes: cannot create {}: {e}",
             store::notes_dir().display()
         );
         std::process::exit(1);
     }
     crate::notes::wait_for_key();
+    // the file time before the read: a change made while the board starts is seen later
+    let settings_seen = settings_time();
     let settings = store::read_board_settings().unwrap_or_default();
     if !settings.board {
-        eprintln!("nero-notes: the board is off in the settings");
+        elog!("nero-notes: the board is off in the settings");
         return Ok(());
     }
     // a reopen (other screen) holds it a moment
@@ -466,7 +505,7 @@ pub fn run_board() -> eframe::Result {
     // NERO_NOTES_DATA_DIR loses its open copies; key it by data folder if that matters)
     match std::fs::remove_dir_all(open_dir()) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            eprintln!("nero-notes: cannot clear {}: {e}", open_dir().display());
+            elog!("nero-notes: cannot clear {}: {e}", open_dir().display());
         }
         _ => {}
     }
@@ -488,7 +527,7 @@ pub fn run_board() -> eframe::Result {
         board.placed_for = Some(placed);
     }
     if let Err(e) = store::save_json(&path, &board) {
-        eprintln!("nero-notes: cannot save the board: {e}");
+        elog!("nero-notes: cannot save the board: {e}");
     }
     let size = board.size.unwrap_or([1000.0, 700.0]);
     let mut vp = egui::ViewportBuilder::default()
@@ -522,6 +561,7 @@ pub fn run_board() -> eframe::Result {
                 board,
                 lock,
                 settings,
+                settings_seen,
                 hide_seen,
             )))
         }),
@@ -536,6 +576,9 @@ struct BoardApp {
     frames: u64,
     shown: bool,
     textures: HashMap<String, Pic>,
+    /// The pictures drawn since `swept`: the others leave the graphics memory then.
+    drawn: std::collections::HashSet<String>,
+    swept: Instant,
     loader: Loader,
     hide_seen: Option<std::time::SystemTime>,
     settings: store::BoardSettings,
@@ -574,7 +617,22 @@ struct BoardApp {
     menu_at: Pos2,
     /// The text selection last put on the clipboard (card, chars): copied once.
     selected: Option<(egui::Id, usize, usize)>,
+    /// The card its × removed last, until Undo can no longer bring it back.
+    undo: Option<Undo>,
 }
+
+/// A removed card: its board (a topic folder, else the main board), its place in the
+/// list, and the folder of its picture or file, which is kept until the undo is over.
+struct Undo {
+    topic: Option<String>,
+    at: usize,
+    item: Item,
+    dir: PathBuf,
+    since: Instant,
+}
+
+/// How long the board offers Undo after a card is removed.
+const UNDO_FOR: Duration = Duration::from_secs(8);
 
 /// A topic board, and what of it is on disk.
 struct Topic {
@@ -601,7 +659,7 @@ fn list_topics() -> Vec<(String, String, bool)> {
             let b = match store::try_load_json::<Board>(&e.path().join("board.json")) {
                 Ok(b) => b,
                 Err(err) => {
-                    eprintln!("nero-notes: topic {folder} not listed: {err}");
+                    elog!("nero-notes: topic {folder} not listed: {err}");
                     return None;
                 }
             };
@@ -724,7 +782,14 @@ fn export_html(dir: &Path, b: &Board, out: &Path) -> std::io::Result<PathBuf> {
             What::Link { url } => h += &format!("<p><a href=\"{0}\">{0}</a></p>\n", esc(url)),
             What::Image => {
                 let f = format!("{:03}.png", k + 1);
-                let png = store::read_file(&picture_path(dir, &it.id))?;
+                // one unreadable picture must not block the whole export
+                let png = match store::read_file(&picture_path(dir, &it.id)) {
+                    Ok(png) => png,
+                    Err(e) => {
+                        h += &format!("<p>Picture missing ({})</p>\n", esc(&e.to_string()));
+                        continue;
+                    }
+                };
                 std::fs::write(files.join(&f), &png)?;
                 // a tall picture narrower, so it fits on one A4 page (180 x 267 mm, less its title)
                 let px = |at: usize| {
@@ -737,7 +802,17 @@ fn export_html(dir: &Path, b: &Board, out: &Path) -> std::io::Result<PathBuf> {
             }
             What::File { name } => {
                 let f = format!("{:03}-{}", k + 1, name.replace('/', "_"));
-                std::fs::write(files.join(&f), store::read_file(&file_path(dir, &it.id))?)?;
+                match store::read_file(&file_path(dir, &it.id)) {
+                    Ok(b) => std::fs::write(files.join(&f), b)?,
+                    Err(e) => {
+                        h += &format!(
+                            "<p>File missing: {} ({})</p>\n",
+                            esc(name),
+                            esc(&e.to_string())
+                        );
+                        continue;
+                    }
+                }
                 h += &format!(
                     "<p>File: {} <code>files/{}</code></p>\n",
                     esc(name),
@@ -780,6 +855,7 @@ impl BoardApp {
         mut board: Board,
         lock: File,
         settings: store::BoardSettings,
+        settings_seen: Option<std::time::SystemTime>,
         hide_seen: Option<std::time::SystemTime>,
     ) -> Self {
         ensure_panes(&mut board);
@@ -802,10 +878,12 @@ impl BoardApp {
             frames: 0,
             shown: false,
             textures: HashMap::new(),
+            drawn: Default::default(),
+            swept: Instant::now(),
             loader: Loader::start(ctx),
             hide_seen,
             settings,
-            settings_seen: settings_time(),
+            settings_seen,
             info: None,
             focus: None,
             drop_at: Pos2::ZERO,
@@ -824,7 +902,46 @@ impl BoardApp {
             picked: None,
             menu_at: Pos2::ZERO,
             selected: None,
+            undo: None,
         }
+    }
+
+    /// The removed card for good: its picture or file goes too.
+    fn forget_undo(&mut self) {
+        let Some(u) = self.undo.take() else {
+            return;
+        };
+        // (removes any file; one that is gone already is fine)
+        match u.item.what {
+            What::Image => {
+                remove_lock(&picture_path(&u.dir, &u.item.id));
+                self.textures.remove(&u.item.id);
+            }
+            What::File { .. } => remove_lock(&file_path(&u.dir, &u.item.id)),
+            _ => {}
+        }
+    }
+
+    /// Undo: the removed card back where it was, as it was.
+    fn undo_delete(&mut self) {
+        let Some(u) = self.undo.take() else {
+            return;
+        };
+        let board = match &u.topic {
+            None => &mut self.board,
+            Some(f) => match self.open.get_mut(f) {
+                Some(t) => &mut t.board,
+                None => {
+                    // its topic is no longer in any column: nowhere to put it back
+                    self.info = Some(("Not undone: its topic was closed".into(), Instant::now()));
+                    self.undo = Some(u);
+                    return self.forget_undo();
+                }
+            },
+        };
+        let at = u.at.min(board.items.len());
+        board.items.insert(at, u.item);
+        self.save_now();
     }
 
     /// The board in column `at`: its topic, else the main board.
@@ -1165,7 +1282,7 @@ impl BoardApp {
                 true
             }
             Err(e) => {
-                eprintln!("nero-notes: saving the board failed: {e}");
+                elog!("nero-notes: saving the board failed: {e}");
                 self.info = Some((format!("Not saved: {e}"), Instant::now()));
                 self.dirty_since = Some(Instant::now() + Duration::from_secs(5));
                 false
@@ -1179,6 +1296,7 @@ impl BoardApp {
         }
         self.board.hidden = hidden;
         if self.save_now() {
+            self.forget_undo();
             self.closing = true;
             ctx.send_viewport_cmd(ViewportCommand::Close);
         } else {
@@ -1218,7 +1336,7 @@ impl BoardApp {
                 if let Err(e) =
                     self_cmd(&["board-window"]).and_then(|mut c| store::spawn_reaped(&mut c))
                 {
-                    eprintln!("nero-notes: cannot reopen the board: {e}");
+                    elog!("nero-notes: cannot reopen the board: {e}");
                 }
             }
         }
@@ -1294,7 +1412,7 @@ impl BoardApp {
         match p {
             Pasted::Picture(path) => {
                 let read = std::fs::read(&path).and_then(|b| {
-                    let img = image::load_from_memory(&b).map_err(std::io::Error::other)?;
+                    let img = decode_picture(&b).map_err(std::io::Error::other)?;
                     Ok((img, dated::of_file(&path, &b, &headers)))
                 });
                 match read {
@@ -1313,7 +1431,7 @@ impl BoardApp {
                     let date = dated::file_time(&path).map(|d| (d, "file time"));
                     self.add(
                         What::Link {
-                            url: format!("file://{}", path.display()),
+                            url: file_url(&path),
                         },
                         [260.0, 70.0],
                         None,
@@ -1404,7 +1522,7 @@ impl BoardApp {
                 // the path as it is: through file:// a "%20" in a file name would be decoded
                 self.add_pasted(of_path(p.to_path_buf()));
             } else if let Ok(bytes) = f.bytes()
-                && let Ok(img) = image::load_from_memory(&bytes)
+                && let Ok(img) = decode_picture(&bytes)
             {
                 self.add_picture(img.to_rgba8(), None);
             }
@@ -1846,15 +1964,15 @@ impl BoardApp {
                     if !self.save_now() {
                         self.cur().items.insert(i, it);
                     } else {
-                        // (removes any file; one that is gone already is fine)
-                        match it.what {
-                            What::Image => {
-                                remove_lock(&picture_path(&dir, &it.id));
-                                self.textures.remove(&it.id);
-                            }
-                            What::File { .. } => remove_lock(&file_path(&dir, &it.id)),
-                            _ => {}
-                        }
+                        // one undo at a time: the card before is gone for good now
+                        self.forget_undo();
+                        self.undo = Some(Undo {
+                            topic: self.board.panes[self.at].topic.clone(),
+                            at: i,
+                            item: it,
+                            dir,
+                            since: Instant::now(),
+                        });
                     }
                 }
                 // this column's view; the board keeps it too, to open there next time
@@ -1931,6 +2049,7 @@ impl BoardApp {
         let selected = self.selected;
         // the clipboard side, once the card is let go: what to copy, Paste asked
         let (mut copy, mut paste, mut new_sel) = (None, false, None);
+        let mut failed: Option<String> = None;
         let it = &mut self.cur().items[i];
         let id = card_id(at, &it.id);
         let rect = Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size));
@@ -2114,7 +2233,7 @@ impl BoardApp {
                     .on_hover_text("Open")
                     .clicked()
                 {
-                    open(url);
+                    failed = open(url).err();
                 }
             }
             What::File { name } => {
@@ -2134,7 +2253,7 @@ impl BoardApp {
                     .on_hover_text("Open the copy")
                     .clicked()
                 {
-                    open_copy(&file_path(&dir, &it.id), name);
+                    failed = open_copy(&file_path(&dir, &it.id), name).err();
                 }
             }
             What::Image => match tex {
@@ -2187,6 +2306,10 @@ impl BoardApp {
         if paste {
             self.paste_into(ui.ctx(), i, id.with("text"));
         }
+        if let Some(e) = failed {
+            elog!("nero-notes: {e}");
+            self.info = Some((e, Instant::now()));
+        }
         act
     }
 
@@ -2211,6 +2334,9 @@ impl BoardApp {
 
     /// The picture of item `id`: asked of the loader the first time it is in view.
     fn texture(&mut self, id: &str) -> Pic {
+        if !self.drawn.contains(id) {
+            self.drawn.insert(id.to_owned());
+        }
         let dir = self.dir();
         self.textures
             .entry(id.to_owned())
@@ -2227,7 +2353,7 @@ impl BoardApp {
             let pic = match img {
                 Ok(img) => Pic::Ready(ctx.load_texture(&id, img, egui::TextureOptions::LINEAR)),
                 Err(e) => {
-                    eprintln!("nero-notes: board picture {id}: {e}");
+                    elog!("nero-notes: board picture {id}: {e}");
                     Pic::Missing
                 }
             };
@@ -2257,17 +2383,20 @@ fn open_dir() -> PathBuf {
 }
 
 /// Open the stored copy of a file: decrypted into the runtime folder, then xdg-open.
-fn open_copy(stored: &Path, name: &str) {
+fn open_copy(stored: &Path, name: &str) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt as _;
     // one folder per stored file: two items with the same name never share a copy
     let dir = open_dir().join(stored.file_stem().unwrap_or_default());
     let out = dir.join(name.replace('/', "_"));
     let done = std::fs::create_dir_all(&dir)
         .and_then(|()| store::read_file(stored))
-        .and_then(|b| store::write_atomic(&out, &b));
-    match done {
-        Ok(()) => open(&format!("file://{}", out.display())),
-        Err(e) => eprintln!("nero-notes: cannot open {name}: {e}"),
-    }
+        .and_then(|b| store::write_atomic(&out, &b))
+        // read-only: the copy is never read back and is removed on the next open, so an
+        // editor must ask for "Save as" rather than save edits that would be lost
+        .and_then(|()| std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o400)))
+        // the plain path: a `#` or `%` in the name breaks a file:// address
+        .and_then(|()| store::spawn_reaped(std::process::Command::new("xdg-open").arg(&out)));
+    done.map_err(|e| format!("cannot open {name}: {e}"))
 }
 
 /// Dots every 50 canvas points, or 250, 1250, ... when zoomed out, so they stay apart.
@@ -2297,17 +2426,16 @@ fn grid(ui: &egui::Ui, min: Pos2, max: Pos2) {
     ui.painter().add(egui::Shape::mesh(mesh));
 }
 
-fn open(url: &str) {
+fn open(url: &str) -> Result<(), String> {
     // only what the board itself makes (see `classify`)
     if !["http://", "https://", "file://"]
         .iter()
         .any(|p| url.starts_with(p))
     {
-        return;
+        return Ok(());
     }
-    if let Err(e) = store::spawn_reaped(std::process::Command::new("xdg-open").arg(url)) {
-        eprintln!("nero-notes: cannot open {url}: {e}");
-    }
+    store::spawn_reaped(std::process::Command::new("xdg-open").arg(url))
+        .map_err(|e| format!("cannot open {url}: {e}"))
 }
 
 impl eframe::App for BoardApp {
@@ -2315,6 +2443,8 @@ impl eframe::App for BoardApp {
         if crate::quit::requested() && !self.closing {
             self.track_window(ctx);
             self.save_now();
+            // a close can end in exit() without on_exit: no undo left with a file behind
+            self.forget_undo();
             self.closing = true;
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
@@ -2340,7 +2470,7 @@ impl eframe::App for BoardApp {
                 /* all_workspaces = */ false,
                 ws,
             ) {
-                eprintln!("nero-notes: window setup failed: {e}");
+                elog!("nero-notes: window setup failed: {e}");
             }
         }
         ctx.send_viewport_cmd(ViewportCommand::Visible(true));
@@ -2350,6 +2480,7 @@ impl eframe::App for BoardApp {
         if self.dirty() {
             self.save_now();
         }
+        self.forget_undo();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -2370,6 +2501,10 @@ impl eframe::App for BoardApp {
         self.track_window(&ctx);
         self.take_input(&ctx);
         self.take_pictures(&ctx);
+        // a board or topic file found damaged (at start or on opening a topic)
+        if let Some(m) = store::take_set_aside() {
+            self.info = Some((m, Instant::now()));
+        }
         if let Some(rx) = &self.export {
             let msg = match rx.try_recv() {
                 Ok(msg) => Some(msg),
@@ -2399,6 +2534,33 @@ impl eframe::App for BoardApp {
                     ui.add(egui::Label::new(t).selectable(true));
                 });
                 ctx.request_repaint_after(Duration::from_secs(1));
+            }
+        }
+        // up to 16 MB per picture: those out of view for a while are dropped, and read
+        // again (on the loader thread) when they come back
+        if self.swept.elapsed() > Duration::from_secs(10) {
+            let drawn = std::mem::take(&mut self.drawn);
+            self.textures.retain(|id, _| drawn.contains(id));
+            self.swept = Instant::now();
+        }
+        if self
+            .undo
+            .as_ref()
+            .is_some_and(|u| u.since.elapsed() > UNDO_FOR)
+        {
+            self.forget_undo();
+        }
+        if self.undo.is_some() {
+            let mut undo = false;
+            egui::Panel::bottom("board-undo").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Deleted ·").color(Color32::from_gray(220)));
+                    undo = ui.link("Undo").clicked();
+                });
+            });
+            ctx.request_repaint_after(Duration::from_secs(1));
+            if undo {
+                self.undo_delete();
             }
         }
         self.panes(ui);
@@ -2696,6 +2858,17 @@ mod tests {
                     ..item("c", "", 100.0)
                 },
                 item("a", "2024-01-01 09:00", 100.0),
+                // unreadable: said in the page, the rest is still written
+                Item {
+                    what: What::Image,
+                    ..item("p", "", 100.0)
+                },
+                Item {
+                    what: What::File {
+                        name: "gone.pdf".into(),
+                    },
+                    ..item("f", "", 100.0)
+                },
             ],
             ..Default::default()
         };
@@ -2712,5 +2885,34 @@ mod tests {
         assert!(h.contains("&amp; more<br>line 2"));
         assert!(h.contains("2024-01-01 – 2026-12-17"));
         assert!(h.contains("https://x.org/?a=1&amp;b=2"));
+        assert!(h.contains("Picture missing") && h.contains("File missing: gone.pdf"));
+    }
+
+    #[test]
+    fn picture_cards_hold_the_bar_and_a_visible_picture() {
+        assert_eq!(picture_card(800.0, 400.0), [400.0, 200.0 + BAR]);
+        assert_eq!(picture_card(16.0, 16.0), [80.0, 80.0 + BAR]);
+        // tall and narrow: not grown past 400 high
+        assert_eq!(picture_card(10.0, 4000.0), [1.0, 400.0 + BAR]);
+    }
+
+    #[test]
+    fn file_links_keep_hash_and_percent() {
+        let url = file_url(Path::new("/tmp/a #1 100%?.txt"));
+        assert_eq!(url, "file:///tmp/a %231 100%25%3F.txt");
+        assert_eq!(
+            percent_decode(&url["file://".len()..]),
+            "/tmp/a #1 100%?.txt"
+        );
+    }
+
+    #[test]
+    fn plain_pictures_decode_as_before() {
+        let mut png = Vec::new();
+        image::RgbaImage::new(3, 2)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let img = decode_picture(&png).unwrap();
+        assert_eq!((img.width(), img.height()), (3, 2));
     }
 }

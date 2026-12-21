@@ -675,6 +675,7 @@ function session() {
       case "maximize": w.maximized = w.anyMax = true; break;
       case "above": w.above = true; break;
       case "minimize": w.minimized = true; break;
+      case "unminimize": w.minimized = false; break;
       default: throw new Error(`unknown step ${a.do}`);
     }
   };

@@ -37,6 +37,16 @@ jobs:
           dpkg-deb --info dist/nero_*.deb && dpkg-deb --contents dist/nero_*.deb
           rpm -qpi dist/nero-*.rpm && rpm -qpl dist/nero-*.rpm
       - run: glib-compile-schemas --strict --dry-run nero-notes/nero-notes@LudaLunizz/schemas
+  notes:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # eframe's X11, Wayland and OpenGL back ends
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libwayland-dev libgl-dev
+      - run: rustup update stable && rustup default stable && rustup component add clippy rustfmt
+      - name: nero-notes (fmt, clippy, tests)
+        working-directory: notes
+        run: cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
   kde:
     runs-on: ubuntu-24.04
     # Plasma 6.8 runs on a newer Qt than Ubuntu 24.04 has: KWin's JS engine is tested with Fedora's

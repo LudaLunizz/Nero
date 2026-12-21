@@ -402,7 +402,9 @@ export default class NeroLayout extends Extension {
             return;
         let out;
         try {
-            out = call('lyClaim', this._model, {id: idOf(w), ...snapWin(w), live: live(w)});
+            // every window now: a closed splash frees its place, an exact title keeps its own
+            const all = global.display.list_all_windows().map(x => ({id: idOf(x), ...snapWin(x), live: live(x)}));
+            out = call('lyClaim', this._model, {id: idOf(w), ...snapWin(w), live: live(w)}, all);
         } catch (e) {
             log(`match failed: ${e.message}`);
             return;

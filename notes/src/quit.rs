@@ -40,7 +40,7 @@ pub fn install(ctx: &egui::Context) {
     let mut fds = [0; 2];
     // SAFETY: pipe2 fills the two fds; the read end is owned by the thread below.
     if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
-        eprintln!("nero-notes: no quit signal handling (pipe failed)");
+        elog!("nero-notes: no quit signal handling (pipe failed)");
         return;
     }
     PIPE_W.store(fds[1], Ordering::SeqCst);
@@ -83,14 +83,14 @@ pub fn watch_file(ctx: &egui::Context, dir: &Path, name: &str) {
     let dir = match std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("nero-notes: not watching {name} ({e})");
+            elog!("nero-notes: not watching {name} ({e})");
             return;
         }
     };
     // SAFETY: a plain syscall with no pointers.
     let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
     if fd < 0 {
-        eprintln!("nero-notes: not watching {name} (inotify failed)");
+        elog!("nero-notes: not watching {name} (inotify failed)");
         return;
     }
     // SAFETY: fd is a fresh inotify fd nobody else owns (the File closes it).
@@ -100,7 +100,7 @@ pub fn watch_file(ctx: &egui::Context, dir: &Path, name: &str) {
         libc::inotify_add_watch(fd, dir.as_ptr(), libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO)
     } < 0
     {
-        eprintln!("nero-notes: not watching {name} (inotify failed)");
+        elog!("nero-notes: not watching {name} (inotify failed)");
         return;
     }
     let ctx = ctx.clone();
@@ -337,7 +337,7 @@ pub fn quit_all() -> (usize, usize) {
     }
     let mut killed = 0;
     for &(p, fd) in fds.iter().filter(|&&(p, fd)| alive_fd(p, fd)) {
-        eprintln!("nero-notes: process {p} did not close in time; killing it");
+        elog!("nero-notes: process {p} did not close in time; killing it");
         signal(p, fd, libc::SIGKILL);
         killed += 1;
     }

@@ -23,6 +23,12 @@ export function tileRects(layout, wa, inner = 0, outer = 0) {
   });
 }
 
+// The work area less the gap tiles keep to the screen edge.
+const edgeArea = (wa, inner, outer) => {
+  const n = outer + inner / 2;
+  return { x: wa.x + n, y: wa.y + n, width: wa.width - 2 * n, height: wa.height - 2 * n };
+};
+
 // Windows grown by the inner gap on every side: free space found around them then
 // keeps that gap, as the tiles do.
 const padded = (rects, gap) =>
@@ -54,11 +60,18 @@ export function spanRect(tiles, i, j) {
 // to the tile under the pointer, else the open space under the pointer shaped
 // by the layout (core fluidShape), else the plain tile under the pointer.
 // null when the pointer is over no tile.
-export function dropTarget(tiles, obstacles, wa, p, spanFrom = -1, gap = 0) {
+export function dropTarget(tiles, obstacles, wa, p, spanFrom = -1, gap = 0, outer = 0) {
   const i = tileAt(tiles, p);
   if (i < 0) return null;
   if (spanFrom >= 0) return spanRect(tiles, spanFrom, i);
-  return call("fluidShape", tiles, padded(obstacles, gap), wa, p) ?? tiles[i];
+  return call("fluidShape", tiles, padded(obstacles, gap), edgeArea(wa, gap, outer), p) ?? tiles[i];
+}
+
+// Window menu "Fill free space": frame grown up to the other windows and the
+// screen edge, keeping the gaps the tiles keep.
+export function fillRect(frame, others, wa, inner = 0, outer = 0) {
+  // a neighbour touching at the gap overlaps its padded copy by up to the gap: still touching (core tol 10)
+  return call("growIntoFreeSpace", frame, padded(others, inner), edgeArea(wa, inner, outer), 10 + inner);
 }
 
 // A tiled window dragged out gets its size from before it was tiled back,
@@ -215,7 +228,7 @@ export function enteringTile(tiles, dir, at) {
 export function withSelected(selected, ws, mon, id) {
   const out = selected.map((row) => [...row]);
   for (let w = out.length; w <= ws; w++) out.push([]);
-  for (let m = out[ws].length; m <= mon; m++) out[ws].push(out[0]?.[m] ?? id);
+  for (let m = out[ws].length; m <= mon; m++) out[ws].push(out[0]?.[m] ?? "");
   out[ws][mon] = id;
   return out;
 }

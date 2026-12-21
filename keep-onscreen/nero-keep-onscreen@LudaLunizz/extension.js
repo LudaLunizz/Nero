@@ -5,6 +5,7 @@
 // and without the dark overlay over all monitors (password-prompt-dim false).
 // Every decision is Rust (Nero's core/src/keep_model.rs), run as WebAssembly through
 // nero.js; this file reports what GNOME shows and does what the core answers.
+import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -38,6 +39,7 @@ export default class KeepOnScreen extends Extension {
         this._on = {active: true};
         const on = this._on;
         this._frameIds = new Map(); // actor -> first-frame handler id
+        this._idles = new Set();
         proto.open = this._patched = function (...args) {
             if (!on.active)
                 return orig.apply(this, args); // disabled, but another extension still calls us
@@ -75,7 +77,16 @@ export default class KeepOnScreen extends Extension {
             };
             const id = actor.connect('first-frame', () => {
                 forget();
-                fit(window);
+                // after every first-frame handler, so Nero Tiling has placed it by then
+                const idle = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                    this._idles.delete(idle);
+                    // just placed by Nero Tiling (its keep-in checks still pending): on Wayland the
+                    // frame still has the old size, and fitting that would undo the tile's size
+                    if (!window._neroKeepIds?.length && window.get_compositor_private())
+                        fit(window);
+                    return GLib.SOURCE_REMOVE;
+                });
+                this._idles.add(idle);
             });
             // closed before its first frame: nothing left to disconnect in disable()
             const destroyId = actor.connect('destroy', forget);
@@ -104,6 +115,9 @@ export default class KeepOnScreen extends Extension {
             }
         }
         this._frameIds = null;
+        for (const idle of this._idles)
+            GLib.Source.remove(idle);
+        this._idles = null;
         this._settings = null;
         global.display.disconnect(this._id);
         this._id = 0;

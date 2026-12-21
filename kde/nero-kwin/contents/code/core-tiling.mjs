@@ -291,11 +291,10 @@ function fluidShape(tiles, obstacles, area, p, minSize) {
     const i = intersect(t, free);
     return i !== null && i.width > 2 && i.height > 2 && isTileVacant(t, obstacles);
   });
-  if (inside.length <= 1) {
-    const under = tiles.find((t) => contains(t, p));
-    if (inside.length === 0 && under && (free.width < under.width * minSize || free.height < under.height * minSize)) return null;
-    return free;
-  }
+  // a shape much smaller than the tile under the pointer is no use, however it came about
+  const under = tiles.find((t) => contains(t, p));
+  const fits = (s) => (under && (s.width < under.width * minSize || s.height < under.height * minSize) ? null : s);
+  if (inside.length <= 1) return fits(free);
   let home = inside.findIndex((t) => contains(t, p));
   if (home < 0) {
     let best = Infinity;
@@ -332,7 +331,7 @@ function fluidShape(tiles, obstacles, area, p, minSize) {
     const f = followColumns(free, obstacles, p.x, tol);
     if (f !== null) [l, r] = f;
   }
-  return fromEdges(l, t, r, b);
+  return fits(fromEdges(l, t, r, b));
 }
 
 /** The open space's span around x, cut at the side edges of the windows that
@@ -585,20 +584,21 @@ export function clampEdge(start, now, side, partners, reach) {
   const r = rect(now.x, now.y, now.width, now.height);
   for (const [pStart, pNow] of partners) {
     if (!isAdjacent(start, pStart, side, reach)) continue;
+    // the signed offset at grab start: an overlap stays, and so does a gap
     if (side === "right") {
-      const limit = pNow.x + jsMax(right(start) - pStart.x, 0);
+      const limit = pNow.x + (right(start) - pStart.x);
       if (right(r) > limit && limit > r.x) r.width = limit - r.x;
     } else if (side === "left") {
-      const limit = right(pNow) - jsMax(right(pStart) - start.x, 0);
+      const limit = right(pNow) - (right(pStart) - start.x);
       if (r.x < limit && limit < right(r)) {
         r.width = right(r) - limit;
         r.x = limit;
       }
     } else if (side === "bottom") {
-      const limit = pNow.y + jsMax(bottom(start) - pStart.y, 0);
+      const limit = pNow.y + (bottom(start) - pStart.y);
       if (bottom(r) > limit && limit > r.y) r.height = limit - r.y;
     } else {
-      const limit = bottom(pNow) - jsMax(bottom(pStart) - start.y, 0);
+      const limit = bottom(pNow) - (bottom(pStart) - start.y);
       if (r.y < limit && limit < bottom(r)) {
         r.height = bottom(r) - limit;
         r.y = limit;

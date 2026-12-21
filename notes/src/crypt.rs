@@ -39,6 +39,11 @@ pub enum KeyError {
     Missing,
     /// The keyring's key does not open this data.
     WrongKey,
+    /// The check file proves the key right, yet no data file opens (the first one, and
+    /// how many): damaged, or from a backup made with another key.
+    Unopened(PathBuf, usize),
+    /// The keyring's unlock prompt was cancelled.
+    Dismissed,
     /// What was typed is no recovery code (a typo), said apart from a code that is
     /// simply for other data: both read "the key does not open this data".
     BadCode(String),
@@ -52,6 +57,16 @@ impl std::fmt::Display for KeyError {
             KeyError::Bus(e) => write!(f, "the GNOME keyring service cannot be reached ({e})"),
             KeyError::Missing => write!(f, "the keyring has no key for these notes"),
             KeyError::WrongKey => write!(f, "the key in the keyring does not open these notes"),
+            KeyError::Unopened(p, n) => write!(
+                f,
+                "{} does not open{}, although the key is right (keycheck.bin opens): it is damaged, or from a backup made with another key (then use that backup's recovery code with `nero-notes restore-key`); else move it out of the data folder",
+                p.display(),
+                match n {
+                    1 => String::new(),
+                    n => format!(", nor do the {} other encrypted files", n - 1),
+                }
+            ),
+            KeyError::Dismissed => write!(f, "the keyring prompt was cancelled"),
             KeyError::BadCode(why) => write!(f, "that is not a recovery code: {why}"),
             KeyError::Io(e) => write!(f, "{e}"),
         }
@@ -219,7 +234,7 @@ fn open_with(key: &[u8; 32], bytes: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
 fn data_dir_attr() -> String {
     let d = crate::store::data_dir();
     if let Err(e) = std::fs::create_dir_all(&d) {
-        eprintln!("nero-notes: cannot create {}: {e}", d.display());
+        elog!("nero-notes: cannot create {}: {e}", d.display());
     }
     // lint-allow(swallowed-error): the unresolved path is the name such an entry had before
     std::fs::canonicalize(&d).unwrap_or(d).display().to_string()
@@ -266,6 +281,7 @@ fn kr_err(e: oo7::Error) -> KeyError {
     };
     match io {
         Some(why) => KeyError::Bus(why),
+        None if matches!(e, oo7::Error::DBus(D::Dismissed)) => KeyError::Dismissed,
         None => KeyError::Keyring(e.to_string()),
     }
 }
@@ -277,7 +293,7 @@ fn with_retry<T>(mut step: impl FnMut() -> Result<T, KeyError>) -> Result<T, Key
     for _ in 0..3 {
         match step() {
             Err(KeyError::Bus(why)) => {
-                eprintln!("nero-notes: keyring connection failed ({why}), trying again");
+                elog!("nero-notes: keyring connection failed ({why}), trying again");
                 std::thread::sleep(wait);
                 wait *= 2;
             }
@@ -361,23 +377,32 @@ fn test_key() -> Option<Zeroizing<[u8; 32]>> {
     Some(k)
 }
 
-/// Does `key` open the data here? True when there are no sealed notes, or one of them
-/// opens. A check file alone is not enough: data copied back from a backup can belong
-/// to another key, and would otherwise all be set aside as damaged.
-fn opens_data(key: &[u8; 32]) -> bool {
-    let files = sealed_files();
-    files.is_empty()
-        || files.iter().any(|p| {
-            std::fs::read(p).is_ok_and(|b| {
-                open_any(
-                    key,
-                    &crate::store::label_of(p),
-                    &b,
-                    /* allow_v1 = */ false,
-                )
-                .is_ok()
-            })
+/// Does `key` open the data `files`? Yes when there are none, or one of them opens. A
+/// check file alone is not enough: data copied back from a backup can belong to another
+/// key, and would otherwise all be set aside as damaged. `check_ok`: the check file opens
+/// with `key`, so a failure names the files rather than blaming the key.
+fn data_opens(key: &[u8; 32], files: &[PathBuf], check_ok: bool) -> Result<(), KeyError> {
+    let opens = |p: &PathBuf| {
+        std::fs::read(p).is_ok_and(|b| {
+            open_any(
+                key,
+                &crate::store::label_of(p),
+                &b,
+                /* allow_v1 = */ false,
+            )
+            .is_ok()
         })
+    };
+    match files.first() {
+        None => Ok(()),
+        Some(_) if files.iter().any(opens) => Ok(()),
+        Some(first) if check_ok => Err(KeyError::Unopened(first.clone(), files.len())),
+        Some(_) => Err(KeyError::WrongKey),
+    }
+}
+
+fn check_opens(key: &[u8; 32], b: &[u8]) -> bool {
+    open_with(key, b).is_ok_and(|p| p.as_slice() == CHECK_TEXT)
 }
 
 fn write_check(key: &[u8; 32]) -> Result<(), KeyError> {
@@ -391,19 +416,13 @@ fn write_check(key: &[u8; 32]) -> Result<(), KeyError> {
 fn verify(key: &[u8; 32]) -> Result<(), KeyError> {
     match std::fs::read(check_file()) {
         Ok(b) => {
-            if !open_with(key, &b).is_ok_and(|p| p.as_slice() == CHECK_TEXT) {
+            if !check_opens(key, &b) {
                 return Err(KeyError::WrongKey);
             }
-            if opens_data(key) {
-                Ok(())
-            } else {
-                Err(KeyError::WrongKey)
-            }
+            data_opens(key, &sealed_files(), true)
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            if !opens_data(key) {
-                return Err(KeyError::WrongKey);
-            }
+            data_opens(key, &sealed_files(), false)?;
             write_check(key)
         }
         Err(e) => Err(KeyError::Io(e)),
@@ -540,13 +559,10 @@ pub fn restore(code: &str) -> Result<(), KeyError> {
             "there are no encrypted notes here",
         )));
     }
+    let check_ok = std::fs::read(check_file()).is_ok_and(|b| check_opens(&key, &b));
     // the code must open the data itself; a check file from another key (data copied back
     // from a backup without it) is replaced
-    if !opens_data(&key) {
-        return Err(KeyError::WrongKey);
-    }
-    let check_ok = std::fs::read(check_file())
-        .is_ok_and(|b| open_with(&key, &b).is_ok_and(|p| p.as_slice() == CHECK_TEXT));
+    data_opens(&key, &sealed_files(), check_ok)?;
     // no sealed data to test the code on: the check file is the only proof, so a code
     // it does not take (a typo still decodes to some key) must not replace it
     if !check_ok && sealed_files().is_empty() {
@@ -684,6 +700,26 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_only_file_is_named_not_blamed_on_the_key() {
+        let k = [5u8; 32];
+        let dir = std::env::temp_dir().join(format!("nero-notes-opens-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bad = dir.join("board.json");
+        let mut sealed = seal_v2(&k, "board.json", b"{}").unwrap();
+        *sealed.last_mut().unwrap() ^= 1;
+        std::fs::write(&bad, &sealed).unwrap();
+        let files = vec![bad.clone()];
+        assert!(matches!(data_opens(&k, &files, true), Err(KeyError::Unopened(p, 1)) if p == bad));
+        // no check file to prove the key: still the key's fault (a backup of another key)
+        assert!(matches!(
+            data_opens(&k, &files, false),
+            Err(KeyError::WrongKey)
+        ));
+        assert!(data_opens(&k, &[], false).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_mistyped_recovery_code_is_said_apart() {
         let key = [9u8; 32];
         let code = encode_code(&key);
@@ -728,7 +764,7 @@ mod tests {
         // a dismissed unlock prompt is not retried (that would ask again and again)
         assert!(matches!(
             kr_err(oo7::Error::DBus(D::Dismissed)),
-            KeyError::Keyring(_)
+            KeyError::Dismissed
         ));
 
         let mut tries = 0;

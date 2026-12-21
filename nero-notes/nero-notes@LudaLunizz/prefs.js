@@ -16,6 +16,14 @@ function buttonRow(title, subtitle, buttons) {
     return row;
 }
 
+// a text setting saved on Enter or the apply button, not per keystroke: half-typed
+// connectors ("DP-") would move the eye or the board on the way
+function entryRow(settings, key, title) {
+    const row = new Adw.EntryRow({title, show_apply_button: true, text: settings.get_string(key)});
+    row.connect('apply', () => settings.set_string(key, row.text.trim()));
+    return row;
+}
+
 export default class NeroNotesPrefs extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
@@ -30,9 +38,7 @@ export default class NeroNotesPrefs extends ExtensionPreferences {
         });
         settings.bind('show-eye', eye, 'active', Gio.SettingsBindFlags.DEFAULT);
         look.add(eye);
-        const screen = new Adw.EntryRow({title: 'Screen of the eye (connector, e.g. DP-1; empty = main panel)'});
-        settings.bind('monitor', screen, 'text', Gio.SettingsBindFlags.DEFAULT);
-        look.add(screen);
+        look.add(entryRow(settings, 'monitor', 'Screen of the eye (connector, e.g. DP-1; empty = main panel)'));
 
         const opacity = new Adw.ActionRow({title: 'Note opacity', subtitle: 'How solid the paper is; the text stays solid. Open notes follow at once. Alt + wheel on a note changes it too.'});
         const adj = new Gtk.Adjustment({lower: 0.3, upper: 1.0, step_increment: 0.05, page_increment: 0.1});
@@ -50,9 +56,7 @@ export default class NeroNotesPrefs extends ExtensionPreferences {
         const boardOn = new Adw.SwitchRow({title: 'Board on'});
         settings.bind('board', boardOn, 'active', Gio.SettingsBindFlags.DEFAULT);
         board.add(boardOn);
-        const boardScreen = new Adw.EntryRow({title: 'Screen of the board (connector, e.g. DP-3; empty = main screen)'});
-        settings.bind('board-monitor', boardScreen, 'text', Gio.SettingsBindFlags.DEFAULT);
-        board.add(boardScreen);
+        board.add(entryRow(settings, 'board-monitor', 'Screen of the board (connector, e.g. DP-3; empty = main screen)'));
         const boardWs = new Adw.SpinRow({
             title: 'Workspace of the board',
             subtitle: '1 = the first; 0 = the last one',

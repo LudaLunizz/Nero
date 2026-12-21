@@ -3,9 +3,6 @@
   "name": "Nero Workspaces",
   "description": "Every monitor switches its own workspaces: scroll on a monitor's Dash to Panel panel, or use the workspace keys, and only that monitor changes.",
   "shell-version": [
-    "46",
-    "47",
-    "48",
     "49",
     "50"
   ],

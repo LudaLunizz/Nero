@@ -1,6 +1,15 @@
 //! nero-notes: sticky notes for the Nero desktop, one small window and process per note.
 //! Taken out of Planner (0.21.11); the notes look and work the same.
 
+/// `eprintln!` that never panics: it does when stderr is gone (the terminal or Settings that
+/// started a note closed), and that panic would come before a failed save is shown.
+macro_rules! elog {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($t)*);
+    }};
+}
+
 mod board;
 mod crypt;
 mod dated;
@@ -68,7 +77,7 @@ fn main() {
     if let Some(bad) = args.iter().enumerate().find(|(i, a)| {
         a.starts_with("--") && !FLAGS.contains(&a.as_str()) && (*i == 0 || args[i - 1] != "--at")
     }) {
-        eprintln!("nero-notes: unknown option {:?}\n\n{HELP}", bad.1);
+        elog!("nero-notes: unknown option {:?}\n\n{HELP}", bad.1);
         std::process::exit(2);
     }
     let has = |f: &str| args.iter().any(|a| a == f);
@@ -105,7 +114,7 @@ fn main() {
     if cmd != Some("status")
         && let Err(e) = store::make_data_private()
     {
-        eprintln!(
+        elog!(
             "nero-notes: cannot make {} owner-only: {e}",
             store::data_dir().display()
         );
@@ -120,7 +129,7 @@ fn main() {
         Some(i) => match args.get(i + 1).and_then(|s| parse_xy(s)) {
             Some(xy) => Some(xy),
             None => {
-                eprintln!("nero-notes: --at needs X,Y (two numbers)\n\n{HELP}");
+                elog!("nero-notes: --at needs X,Y (two numbers)\n\n{HELP}");
                 std::process::exit(2);
             }
         },
@@ -132,7 +141,7 @@ fn main() {
         Some("notes") => (true, false),
         Some("board") => (false, true),
         Some(w) => {
-            eprintln!("nero-notes: show and hide take notes or board, not {w:?}\n\n{HELP}");
+            elog!("nero-notes: show and hide take notes or board, not {w:?}\n\n{HELP}");
             std::process::exit(2);
         }
     };
@@ -240,14 +249,14 @@ fn main() {
                 match positional.get(1).filter(|s| parse_xy(s).is_none()) {
                     Some(id) => notes::run_note(Some((*id).to_owned()), None),
                     None => {
-                        eprintln!("nero-notes: `note` needs an id or --new\n\n{HELP}");
+                        elog!("nero-notes: `note` needs an id or --new\n\n{HELP}");
                         std::process::exit(2);
                     }
                 }
             }
         }
         Some(other) => {
-            eprintln!("nero-notes: unknown command {other:?}\n\n{HELP}");
+            elog!("nero-notes: unknown command {other:?}\n\n{HELP}");
             std::process::exit(2);
         }
         None => {
@@ -261,7 +270,7 @@ fn main() {
 }
 
 fn fail(msg: &str) -> ! {
-    eprintln!("nero-notes: {msg}");
+    elog!("nero-notes: {msg}");
     std::process::exit(1);
 }
 
@@ -273,7 +282,7 @@ fn serve() {
     notes::wait_for_key();
     let n = store::sweep_stale_tmp();
     if n > 0 {
-        eprintln!("nero-notes: removed {n} temp file(s) of saves that were cut off");
+        elog!("nero-notes: removed {n} temp file(s) of saves that were cut off");
     }
     let n = notes::open_all(
         /* all = */ false, /* notes = */ true, /* board = */ true,
@@ -312,7 +321,7 @@ fn no_core_dumps() {
     };
     // SAFETY: setrlimit only reads the struct we pass.
     if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &zero) } != 0 {
-        eprintln!(
+        elog!(
             "nero-notes: cannot turn core dumps off: {}",
             std::io::Error::last_os_error()
         );

@@ -17,10 +17,12 @@
 # Needs Rust with the wasm32-unknown-unknown target:
 #   rustup target add wasm32-unknown-unknown
 set -euo pipefail
-cd "$(dirname "$0")"
 MODE=install
 if [ "${1:-}" = --check ]; then MODE=check; shift; fi
 [ $# -eq 0 ] || [ "$MODE" = check ] || { echo "usage: core/build.sh [--check [DIR...]]" >&2; exit 2; }
+# a relative DIR is meant from the caller's folder: make each absolute before the cd
+for d; do case "$d" in /*) set -- "$@" "$d" ;; *) set -- "$@" "$PWD/$d" ;; esac; shift; done
+cd "$(dirname "$0")"
 
 # panic messages carry the source path of each dependency: keep the builder's home
 # folder out of the shipped wasm (and the wasm the same on every machine)

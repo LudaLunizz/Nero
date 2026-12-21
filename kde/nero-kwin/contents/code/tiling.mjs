@@ -5,7 +5,7 @@
 // window takes the first free tile, the other windows stay where they are), fill
 // free space and retile.
 import { call } from "./nero.mjs";
-import { retileAssign } from "./logic.js"; // nero-tiling's, copied in by kde/install.sh
+import { retileAssign, fillRect } from "./logic.js"; // nero-tiling's, copied in by kde/install.sh
 
 let env = null; // kwin.mjs's env
 let k = null; // kwin.mjs's helpers: rect, windows, setFrame
@@ -70,8 +70,12 @@ export function added(w) {
 export function fill() {
   const w = env.workspace.activeWindow;
   if (!w || !tileable(w) || busy(w) || !w.output) return;
-  const r = call("growIntoFreeSpace", k.rect(w.frameGeometry), othersOn(w.output, w),
-    k.rect(env.workspace.clientArea(env.areas.maximize, w)));
+  // KWin's tile padding insets every tile on each side: 2 * padding between tiles,
+  // padding to the screen edge; fill keeps the same gaps
+  const root = env.workspace.rootTile(w.output, desktopOf(w.output));
+  const pad = Number(root && root.padding) || 0;
+  const r = fillRect(k.rect(w.frameGeometry), othersOn(w.output, w),
+    k.rect(env.workspace.clientArea(env.areas.maximize, w)), 2 * pad, 0);
   if (!(r.width > 0 && r.height > 0)) return;
   untile(w);
   k.setFrame(w, r);

@@ -77,7 +77,7 @@ pub fn make_data_private() -> io::Result<()> {
     let dir = data_dir();
     fs::create_dir_all(&dir)?;
     if foreign_folder(&dir) {
-        eprintln!(
+        elog!(
             "nero-notes: {} is not a nero-notes data folder (no keycheck.bin or notes in it): permissions left alone",
             dir.display()
         );
@@ -111,9 +111,8 @@ fn has_foreign_content(dir: &Path) -> bool {
 /// rest still done. Links are never followed.
 fn make_private(dir: &Path) {
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
-    let report = |p: &Path, e: io::Error| {
-        eprintln!("nero-notes: cannot make {} owner-only: {e}", p.display())
-    };
+    let report =
+        |p: &Path, e: io::Error| elog!("nero-notes: cannot make {} owner-only: {e}", p.display());
     if let Err(e) = fs::set_permissions(dir, fs::Permissions::from_mode(0o700)) {
         report(dir, e);
     }
@@ -248,7 +247,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         if let Err(e) = fs::remove_file(&tmp)
             && e.kind() != io::ErrorKind::NotFound
         {
-            eprintln!("nero-notes: cannot remove {}: {e}", tmp.display());
+            elog!("nero-notes: cannot remove {}: {e}", tmp.display());
         }
         return written;
     }
@@ -355,14 +354,30 @@ pub fn keep_aside(path: &Path, why: &str) -> io::Result<()> {
         })
         .find(|p| fs::symlink_metadata(p).is_err())
         .ok_or_else(|| io::Error::other("no free name for the damaged copy"))?;
-    eprintln!(
+    elog!(
         "nero-notes: {} could not be used ({why}); kept as {}",
         path.display(),
         aside.display()
     );
     fs::rename(path, &aside).inspect_err(|e| {
-        eprintln!("nero-notes: cannot move {} aside ({e})", path.display());
-    })
+        elog!("nero-notes: cannot move {} aside ({e})", path.display());
+    })?;
+    if let Ok(mut m) = SET_ASIDE.lock() {
+        *m = Some(format!(
+            "{} was damaged and starts empty; the old file is kept as {}",
+            path.display(),
+            aside.display()
+        ));
+    }
+    Ok(())
+}
+
+/// What [`keep_aside`] last did in this process, for the window to say on screen: on
+/// stderr alone nobody sees it.
+static SET_ASIDE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn take_set_aside() -> Option<String> {
+    SET_ASIDE.lock().ok()?.take()
 }
 
 /// Load a JSON file. A missing file gives the default; a damaged file is kept aside
@@ -371,7 +386,7 @@ pub fn keep_aside(path: &Path, why: &str) -> io::Result<()> {
 /// carrying on with the default would save it over the real data.
 pub fn load_json<T: DeserializeOwned + Default>(path: &Path) -> T {
     try_load_json(path).unwrap_or_else(|e| {
-        eprintln!(
+        elog!(
             "nero-notes: cannot read {} ({e}); stopping so it is not overwritten",
             path.display()
         );
@@ -574,11 +589,11 @@ pub fn list_notes() -> Vec<Note> {
             // an unreadable note is left out of the list (and left where it is), not
             // replaced by an empty one that its process would then save over it
             let bytes = read_file(&p)
-                .inspect_err(|e| eprintln!("nero-notes: cannot read {} ({e})", p.display()))
+                .inspect_err(|e| elog!("nero-notes: cannot read {} ({e})", p.display()))
                 // lint-allow(swallowed-error): said on the line above, the note is left out
                 .ok()?;
             let mut n: Note = serde_json::from_slice(&bytes)
-                .inspect_err(|e| eprintln!("nero-notes: cannot read {} ({e})", p.display()))
+                .inspect_err(|e| elog!("nero-notes: cannot read {} ({e})", p.display()))
                 .ok()?;
             n.id = id;
             Some(n)
@@ -707,6 +722,8 @@ mod tests {
         let fresh: Note = load_json(&p);
         assert!(fresh.text.is_empty());
         assert_eq!(damaged(&dir), 1, "damaged file must be kept aside");
+        // the only test that takes it: the others only set it
+        assert!(take_set_aside().is_some_and(|m| m.contains(".damaged-")));
         fs::remove_dir_all(dir).unwrap();
     }
 

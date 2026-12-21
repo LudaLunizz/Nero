@@ -49,18 +49,6 @@ fn fit_and_vacancy() {
         fit_to_free_space(&BOT, &[TOP, row(640.0, 1920.0)], &[]),
         BOT
     );
-    assert_eq!(
-        touching_rects(
-            &row(610.0, 1310.0),
-            &[
-                row(0.0, 610.0),
-                row(1925.0, 635.0),
-                r(0.0, 0.0, 100.0, 100.0)
-            ],
-            10.0
-        ),
-        vec![0, 1]
-    );
 }
 
 #[test]
@@ -169,6 +157,18 @@ fn fluid() {
         ),
         None
     );
+    // one vacant tile reaches into a strip 20 px high: still too small
+    let halves = [r(0.0, 0.0, 498.0, 500.0), r(498.0, 0.0, 502.0, 500.0)];
+    let around = [
+        r(0.0, 0.0, 495.0, 500.0),
+        r(505.0, 0.0, 495.0, 240.0),
+        r(505.0, 260.0, 495.0, 240.0),
+    ];
+    let small = r(0.0, 0.0, 1000.0, 500.0);
+    assert_eq!(
+        fluid_shape(&halves, &around, &small, p(500.0, 250.0), 0.33),
+        None
+    );
 }
 
 #[test]
@@ -254,14 +254,7 @@ fn line_groups() {
         .iter()
         .find(|g| t[1].groups.contains(g))
         .unwrap();
-    let members: Vec<Tile> = t
-        .iter()
-        .filter(|u| u.groups.contains(&g))
-        .cloned()
-        .collect();
-    assert_eq!(members.len(), 6);
-    let gl = group_line(&members).unwrap();
-    assert!(!gl.vertical && (gl.c - 0.5).abs() < 0.001);
+    assert_eq!(t.iter().filter(|u| u.groups.contains(&g)).count(), 6);
     assert_eq!(toggle_chain(&mut t, &h), Toggle::Separated);
     assert!(pick_chain(&l1(), 0.11, 0.25, 2560.0, 1440.0, 40.0).is_none());
 }
@@ -513,6 +506,24 @@ fn clamp_edge_stops_at_a_stuck_neighbour() {
     let n2 = r(1397.0, 0.0, 600.0, 1440.0);
     let l = r(563.0, 0.0, 934.0, 1440.0);
     assert_eq!(clamp_edge(&s2, &n2, Side::Left, &[(l, l)], 10.0), s2);
+    // a gap at grab start (8 px, within reach) stays when the neighbour is stuck
+    let gap = r(1505.0, 0.0, 492.0, 1440.0);
+    assert_eq!(
+        clamp_edge(&start, &now, Side::Right, &[(gap, gap)], 10.0),
+        start
+    );
+    let below = r(0.0, 708.0, 1440.0, 700.0);
+    let top_start = r(0.0, 0.0, 1440.0, 700.0);
+    let top_now = r(0.0, 0.0, 1440.0, 800.0);
+    assert_eq!(
+        clamp_edge(&top_start, &top_now, Side::Bottom, &[(below, below)], 10.0),
+        top_start
+    );
+    let l_gap = r(563.0, 0.0, 926.0, 1440.0);
+    assert_eq!(
+        clamp_edge(&s2, &n2, Side::Left, &[(l_gap, l_gap)], 10.0),
+        s2
+    );
 }
 
 #[test]

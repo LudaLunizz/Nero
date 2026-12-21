@@ -80,7 +80,7 @@ export default class NeroWorkspacesPrefs extends ExtensionPreferences {
             marks: [[-1, 'Slow'], [0, null], [1, 'Fast']],
         }));
         speeds.add(sliderRow('Two-finger scroll speed',
-            '100 % is GNOME\'s normal speed. Pinch-to-zoom follows it too. Works from the next login.',
+            '100 % is GNOME\'s normal speed. Pinch-to-zoom follows it too. Works from the next login. Set it back to 100 % before you turn Workspaces off or remove it: the speed stays otherwise.',
             settings, 'touchpad-scroll-speed', {
                 lower: 0, upper: 100, step: 1,
                 format: v => `${Math.round(v)} %`,

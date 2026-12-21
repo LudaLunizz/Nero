@@ -3,9 +3,6 @@
   "name": "Nero Layout",
   "description": "Remembers where every app window is (monitor, position, size, workspace, maximized) and puts the windows back after the next login, starting the apps that are not running yet.",
   "shell-version": [
-    "46",
-    "47",
-    "48",
     "49",
     "50"
   ],

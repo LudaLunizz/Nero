@@ -9,6 +9,8 @@ ExecStart=%h/.local/bin/nero-notes serve
 TimeoutStopSec=15
 Restart=on-failure
 RestartSec=5
+# 3: no key, a wrong key or a cancelled keyring prompt; a restart would only ask again
+RestartPreventExitStatus=3
 
 [Install]
 WantedBy=graphical-session.target

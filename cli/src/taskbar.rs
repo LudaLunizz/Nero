@@ -117,9 +117,12 @@ fn write_new(dir: &Path, name: &str, text: &[u8]) -> Res<PathBuf> {
         let p = dir.join(&file);
         match fs::OpenOptions::new().write(true).create_new(true).open(&p) {
             Ok(mut f) => {
-                f.write_all(text)
-                    // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
-                    .map_err(|e| format!("cannot write {}: {e}", p.display()))?;
+                if let Err(e) = f.write_all(text) {
+                    // a cut-off backup must never be found and loaded by a later undo
+                    // lint-allow(drop-call-result): best effort cleanup, the write error is the one reported
+                    let _ = fs::remove_file(&p);
+                    return Err(format!("cannot write {}: {e}", p.display()));
+                }
                 return Ok(p);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -211,6 +214,16 @@ fn load_dconf(state: &Path, file: &Path) -> Res {
     // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
     let saved = fs::read(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
     let now = run("dconf", &["dump", tb::DCONF_PATH])?;
+    // on disk before anything changes: a successful undo replaces them for good
+    let back = write_new(
+        state,
+        &tb::backup_name(&format!("{}-before-undo", stamp())),
+        now.as_bytes(),
+    )?;
+    println!(
+        "your Dash to Panel settings of now are saved as {}",
+        back.display()
+    );
     let load = |text: &[u8]| -> Res {
         run("dconf", &["reset", "-f", tb::DCONF_PATH])?;
         let mut child = Command::new("dconf")
@@ -235,18 +248,13 @@ fn load_dconf(state: &Path, file: &Path) -> Res {
         }
     };
     if let Err(e) = load(&saved) {
-        let back = write_new(
-            state,
-            &tb::backup_name(&format!("{}-before-undo", stamp())),
-            now.as_bytes(),
-        );
         return match load(now.as_bytes()) {
             Ok(()) => Err(format!(
                 "{e}; the settings are as they were before the undo"
             )),
             Err(e2) => Err(format!(
                 "{e}; putting the settings back failed too ({e2}), they are saved in {}",
-                back.map_or_else(|x| x, |p| p.display().to_string())
+                back.display()
             )),
         };
     }
@@ -271,7 +279,7 @@ fn undo_step(state: &Path, step: tb::UndoStep) -> Res {
             }
             println!("removed {}", tb::SPLIT);
         }
-        tb::UndoStep::RestoreSysmon(name) => {
+        tb::UndoStep::RestoreSysmon(name, mode) => {
             let bak = state.join(&name);
             let old = match fs::read(&bak) {
                 Ok(old) => old,
@@ -286,19 +294,22 @@ fn undo_step(state: &Path, step: tb::UndoStep) -> Res {
                 Err(e) => return Err(format!("cannot read {}: {e}", bak.display())),
             };
             let target = sysmon_path();
-            // a script written since setup is saved first, never lost
-            if let Ok(now) = fs::read(&target)
-                && !tb::is_wrapper(&String::from_utf8_lossy(&now))
-            {
-                let keep = write_new(
-                    state,
-                    &format!("sysmon.1s.sh.{}-before-undo.bak", stamp()),
-                    &now,
-                )?;
-                println!("your sysmon.1s.sh of now is saved as {}", keep.display());
-            }
-            write_atomic(&target, &old, 0o755)?;
+            keep_current_sysmon(state, &target)?;
+            write_atomic(&target, &old, mode)?;
             println!("your old sysmon.1s.sh is back");
+        }
+        tb::UndoStep::RestoreSysmonLink(to) => {
+            let target = sysmon_path();
+            keep_current_sysmon(state, &target)?;
+            // made next to it and renamed over, like write_atomic
+            let tmp = target.with_file_name(".sysmon.1s.sh.nero-link");
+            // lint-allow(drop-call-result): a leftover from a cut-off run may or may not be there
+            let _ = fs::remove_file(&tmp);
+            std::os::unix::fs::symlink(&to, &tmp)
+                .and_then(|()| fs::rename(&tmp, &target))
+                // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
+                .map_err(|e| format!("cannot link {} to {to}: {e}", target.display()))?;
+            println!("your sysmon.1s.sh link to {to} is back");
         }
         tb::UndoStep::RemoveSysmon => {
             let target = sysmon_path();
@@ -347,6 +358,21 @@ fn undo_step(state: &Path, step: tb::UndoStep) -> Res {
                 println!("could not put the {} monitor back to {value}", tb::SPLIT);
             }
         }
+    }
+    Ok(())
+}
+
+/// A script written since setup is saved before undo replaces it, never lost.
+fn keep_current_sysmon(state: &Path, target: &Path) -> Res {
+    if let Ok(now) = fs::read(target)
+        && !tb::is_wrapper(&String::from_utf8_lossy(&now))
+    {
+        let keep = write_new(
+            state,
+            &format!("sysmon.1s.sh.{}-before-undo.bak", stamp()),
+            &now,
+        )?;
+        println!("your sysmon.1s.sh of now is saved as {}", keep.display());
     }
     Ok(())
 }
@@ -420,16 +446,22 @@ fn setup(monitor: Option<&str>) -> Res {
         dtp_enabled: is_enabled(tb::DTP),
         argos_enabled: argos.then(|| is_enabled(tb::ARGOS)),
     };
+    // every run saves the settings it is about to change; a repeated setup's dump
+    // gets a name latest_backup skips, so undo still goes back to the first one
+    let dump = run("dconf", &["dump", tb::DCONF_PATH])?;
+    let name = match old {
+        Some(_) => tb::backup_name(&format!("{stamp}-before-setup")),
+        None => tb::backup_name(&stamp),
+    };
+    let backup = write_new(&state, &name, dump.as_bytes())?;
+    println!(
+        "saved the current Dash to Panel settings to {}",
+        backup.display()
+    );
     let mut record = if old.is_some() {
         println!("setup ran before without an undo: keeping the settings saved by that first run");
         tb::merge_record(old, &found, "")
     } else {
-        let dump = run("dconf", &["dump", tb::DCONF_PATH])?;
-        let backup = write_new(&state, &tb::backup_name(&stamp), dump.as_bytes())?;
-        println!(
-            "saved the current Dash to Panel settings to {}",
-            backup.display()
-        );
         let name = backup.file_name().unwrap_or_default().to_string_lossy();
         tb::merge_record(None, &found, &name)
     };
@@ -487,9 +519,16 @@ fn install_sysmon(state: &Path, stamp: &str, record: &mut tb::Record) -> Res {
     // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
     let exe = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?;
     let wrapper = tb::argos_wrapper(&exe.to_string_lossy());
+    let mode = fs::metadata(&target)
+        .ok()
+        .map(|m| m.permissions().mode() & 0o777);
     let before = match fs::read(&target) {
         // a wrapper of any nero binary: nothing of the user's to keep
         Ok(old) if tb::is_wrapper(&String::from_utf8_lossy(&old)) => tb::SysmonBefore::Wrapper,
+        // a link (to a dotfiles repo, say) goes back as the link, also when it dangles
+        _ if let Ok(to) = fs::read_link(&target) => {
+            tb::SysmonBefore::Link(to.to_string_lossy().into_owned())
+        }
         Ok(old) => {
             let bak = write_new(state, &format!("sysmon.1s.sh.{stamp}.bak"), &old)
                 // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
@@ -504,7 +543,7 @@ fn install_sysmon(state: &Path, stamp: &str, record: &mut tb::Record) -> Res {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => tb::SysmonBefore::Absent,
         Err(e) => return Err(format!("cannot read {}: {e}", target.display())),
     };
-    tb::note_sysmon(record, before);
+    tb::note_sysmon(record, before, mode);
     write_record(state, record)?;
     write_atomic(&target, wrapper.as_bytes(), 0o755)
 }

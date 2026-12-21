@@ -28,13 +28,16 @@ local function watch(device)
     end
     local absinfo = device:absinfos()
     local limits = { [POS_X] = absinfo[POS_X], [POS_Y] = absinfo[POS_Y] }
-    local slots = {} -- slot number -> { active, real = {}, out = {} }
+    -- slot number -> { active, real = {}, out = {}, last = {}, sent = {}, landed }
+    -- real/out: this touch; last/sent: the last raw and sent value of the slot,
+    -- kept across touches; landed: axes seen in the frame a touch starts in
+    local slots = {}
     local current = 0
 
     local function slot(n)
         local s = slots[n]
         if not s then
-            s = { active = false, real = {}, out = {} }
+            s = { active = false, real = {}, out = {}, last = {}, sent = {} }
             slots[n] = s
         end
         return s
@@ -51,6 +54,9 @@ local function watch(device)
                 local s = slot(n)
                 s.active = e.value >= 0
                 s.real, s.out = {}, {} -- a new touch starts where the finger is
+                s.landed = s.active and {} or nil
+            elseif (e.usage == POS_X or e.usage == POS_Y) and slot(n).landed then
+                slot(n).landed[e.usage] = true
             end
         end
         local fingers = 0
@@ -63,8 +69,9 @@ local function watch(device)
 
         local changed = false
         local result = {}
-        for i, e in ipairs(frame) do
+        for _, e in ipairs(frame) do
             local value = e.value
+            local land
             if e.usage == SLOT then
                 current = value
             elseif e.usage == POS_X or e.usage == POS_Y then
@@ -80,14 +87,35 @@ local function watch(device)
                         new = math.max(l.minimum, math.min(l.maximum, new))
                     end
                 end
-                s.real[e.usage], s.out[e.usage] = value, new
+                s.real[e.usage], s.out[e.usage], s.last[e.usage] = value, new, value
                 local rounded = math.floor(new + 0.5)
                 if rounded ~= value then
                     value = rounded
                     changed = true
                 end
+                s.sent[e.usage] = value
+            elseif e.usage == TRACKING_ID then
+                land = slot(current).landed
             end
-            result[i] = { usage = e.usage, value = value }
+            result[#result + 1] = { usage = e.usage, value = value }
+            if land then
+                -- The kernel sends no position that equals the slot's last raw one,
+                -- so libinput would start this touch at the moved spot of the last
+                -- one and jump on the first move: send the real spot then.
+                local s = slot(current)
+                s.landed = nil
+                for _, axis in ipairs({ POS_X, POS_Y }) do
+                    local raw = s.last[axis]
+                    if not land[axis] and raw ~= nil then
+                        s.real[axis], s.out[axis] = raw, raw
+                        if s.sent[axis] ~= raw then
+                            result[#result + 1] = { usage = axis, value = raw }
+                            s.sent[axis] = raw
+                            changed = true
+                        end
+                    end
+                end
+            end
         end
         if changed then
             return result

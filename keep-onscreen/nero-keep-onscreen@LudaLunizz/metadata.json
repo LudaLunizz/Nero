@@ -3,9 +3,6 @@
   "name": "Keep On Screen",
   "description": "Shrinks and moves new windows so they fit the monitor they open on. Optional: GNOME's password prompts always on one monitor.",
   "shell-version": [
-    "46",
-    "47",
-    "48",
     "49",
     "50"
   ],

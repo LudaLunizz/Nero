@@ -7,6 +7,7 @@ SRC=nero-workspaces/nero-workspaces@LudaLunizz
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 cp "$SRC/nero_core.wasm" "$SRC/nero.js" "$SRC/helpers.js" "$T/"
 core/build.sh --check "$T" >/dev/null || { echo "FAIL: a fresh copy was rejected"; exit 1; }
+(cd "$T/.." && "$OLDPWD/core/build.sh" --check "$(basename "$T")" >/dev/null) || { echo "FAIL: a relative DIR was rejected"; exit 1; }
 echo "// edited" >> "$T/nero.js"
 if core/build.sh --check "$T" >/dev/null; then echo "FAIL: an edited nero.js passed"; exit 1; fi
 cp "$SRC/nero.js" "$T/nero.js"; rm "$T/helpers.js"

@@ -8,7 +8,7 @@ updates:
       actions:
         patterns: ['*']
   - package-ecosystem: cargo
-    directory: /core
+    directories: [/core, /cli, /mcp, /notes, /kde/session]
     schedule:
       interval: monthly
     groups:
