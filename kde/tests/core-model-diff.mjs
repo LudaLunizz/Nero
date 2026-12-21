@@ -770,11 +770,14 @@ const uni = (model, t) => {
     uniFirst ??= `title ${JSON.stringify(t)}: wasm ${JSON.stringify(want.ok?.model?.restore?.placed ?? want)}, js ${JSON.stringify(got.ok?.model?.restore?.placed ?? got)}`;
   }
 };
-const alnumRe = /^[\p{Alphabetic}\p{Nd}\p{Nl}\p{No}]$/u;
+const alnumRe = /^[\p{Alphabetic}\p{Nd}\p{Nl}\p{No}]$/u, unassigned = /^\p{Cn}$/u;
 const mA = uniModel("qq", "x");
 for (let cp = 0; cp <= 0x10ffff; cp += cp < 0x30000 ? 1 : 97) {
   if (cp >= 0xd800 && cp <= 0xdfff) continue;
   const c = String.fromCodePoint(cp);
+  // a wasm from a newer Rust knows letters node's Unicode (and so the table) does not yet;
+  // the table check below still covers these code points against node
+  if (unassigned.test(c)) continue;
   uni(mA, "x" + c + "x");
   if (!alnumRe.test(c) || cp % 2) continue; // half of the alphanumerics for the case rules
   uni(uniModel(c + "ς", c + "σ"), c + "Σ");
