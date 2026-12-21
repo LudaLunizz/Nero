@@ -4,7 +4,9 @@
 # nero-session (~/.local/bin; the KWin script's first call starts it), built with
 # cargo unless SESSION_BIN=path names a built one.
 #   kde/install.sh            install or update
-#   kde/install.sh --remove   switch off and remove (the saved layout is kept)
+# The first install also turns on KDE's own per-monitor desktops (GNOME Nero's
+# nero-workspaces), 4 of them and the switch OSD, keeping the old values for --remove.
+#   kde/install.sh --remove   switch off and remove (the saved layout and desktops are kept)
 set -euo pipefail
 cd "$(dirname "$0")"
 command -v kpackagetool6 >/dev/null || { echo "kde/install.sh: kpackagetool6 not found (package kf6-kpackage / kpackagetool6)" >&2; exit 1; }
@@ -12,12 +14,22 @@ kwin() { busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting "$@";
 BIN="$HOME/.local/bin"
 UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 DBUS="${XDG_DATA_HOME:-$HOME/.local/share}/dbus-1/services"
+kcfg() { kreadconfig6 --file kwinrc --group "$1" --key "$2" ${3:+--default "$3"}; }
+setcfg() { kwriteconfig6 --file kwinrc --group "$1" --key "$2" --type bool "$3"; }
+vdm() { busctl --user "$1" org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager "${@:2}"; }
 reload_bus() { busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig >/dev/null || true; }
 
 kwin unloadScript s nero >/dev/null || true
 if [ "${1:-}" = --remove ]; then
   kwriteconfig6 --file kwinrc --group Plugins --key neroEnabled false
   kpackagetool6 --type KWin/Script --remove nero >/dev/null 2>&1 || true
+  saved="$(kcfg Script-nero SavedWorkspaces)"
+  if [ -n "$saved" ]; then
+    setcfg Windows PerOutputVirtualDesktops "${saved%,*}"
+    setcfg Plugins desktopchangeosdEnabled "${saved#*,}"
+    kwriteconfig6 --file kwinrc --group Script-nero --key SavedWorkspaces --delete
+    busctl --user call org.kde.KWin /KWin org.kde.KWin reconfigure
+  fi
   systemctl --user stop nero-session.service 2>/dev/null || true
   rm -f "$BIN/nero-session" "$UNITS/nero-session.service" "$DBUS/io.github.LudaLunizz.Nero.service"
   systemctl --user daemon-reload
@@ -38,6 +50,18 @@ install -m 0644 session/io.github.LudaLunizz.Nero.service "$DBUS/io.github.LudaL
 systemctl --user daemon-reload
 systemctl --user try-restart nero-session.service
 reload_bus
+
+if [ -z "$(kcfg Script-nero SavedWorkspaces)" ]; then
+  kwriteconfig6 --file kwinrc --group Script-nero --key SavedWorkspaces \
+    "$(kcfg Windows PerOutputVirtualDesktops false),$(kcfg Plugins desktopchangeosdEnabled false)"
+  setcfg Windows PerOutputVirtualDesktops true
+  setcfg Plugins desktopchangeosdEnabled true
+  n="$(vdm get-property count | awk '{print $2}')"
+  if [ "$n" = 1 ]; then
+    for i in 2 3 4; do vdm call createDesktop us $((i - 1)) "Desktop $i"; done
+  fi
+  busctl --user call org.kde.KWin /KWin org.kde.KWin reconfigure
+fi
 
 if kpackagetool6 --type KWin/Script --show nero >/dev/null 2>&1; then
   kpackagetool6 --type KWin/Script --upgrade nero-kwin >/dev/null
