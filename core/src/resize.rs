@@ -202,28 +202,29 @@ pub fn clamp_edge(
         if !is_adjacent(start, p_start, side, reach) {
             continue;
         }
+        // the signed offset at grab start: an overlap stays, and so does a gap
         match side {
             Side::Right => {
-                let limit = p_now.x + js_max(start.right() - p_start.x, 0.0);
+                let limit = p_now.x + (start.right() - p_start.x);
                 if r.right() > limit && limit > r.x {
                     r.width = limit - r.x;
                 }
             }
             Side::Left => {
-                let limit = p_now.right() - js_max(p_start.right() - start.x, 0.0);
+                let limit = p_now.right() - (p_start.right() - start.x);
                 if r.x < limit && limit < r.right() {
                     r.width = r.right() - limit;
                     r.x = limit;
                 }
             }
             Side::Bottom => {
-                let limit = p_now.y + js_max(start.bottom() - p_start.y, 0.0);
+                let limit = p_now.y + (start.bottom() - p_start.y);
                 if r.bottom() > limit && limit > r.y {
                     r.height = limit - r.y;
                 }
             }
             Side::Top => {
-                let limit = p_now.bottom() - js_max(p_start.bottom() - start.y, 0.0);
+                let limit = p_now.bottom() - (p_start.bottom() - start.y);
                 if r.y < limit && limit < r.bottom() {
                     r.height = r.bottom() - limit;
                     r.y = limit;

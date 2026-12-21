@@ -172,7 +172,7 @@ fn panel(dir: &Path) {
         write_atomic(&cpu_path, &format!("{total} {idle}\n"));
     }
 
-    let (gpu_temp, gpu_use) = gpu();
+    let (gpu_temp, gpu_use) = gpu(dir, now_s);
     let exe = std::env::current_exe()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|_| "nero".into());
@@ -237,24 +237,40 @@ fn on_path(program: &str) -> bool {
         .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
 }
 
+/// nvidia-smi's answer is kept this long: it is slow, and asking every second
+/// can keep a sleeping laptop GPU awake.
+const NVIDIA_CACHE_S: i64 = 5;
+
 /// GPU temperature and use: NVIDIA through nvidia-smi, else AMD through sysfs.
-fn gpu() -> (String, String) {
+fn gpu(dir: &Path, now_s: i64) -> (String, String) {
     let dash = || ("-".to_string(), "-".to_string());
     // an nvidia-smi that fails (driver not loaded, card on nouveau) falls
-    // through to the AMD cards
-    if on_path("nvidia-smi")
-        && let Some(v) = Command::new("nvidia-smi")
-            .args([
-                "--query-gpu=temperature.gpu,utilization.gpu",
-                "--format=csv,noheader,nounits",
-            ])
-            .stderr(Stdio::null())
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .and_then(|o| sm::parse_nvidia(&String::from_utf8_lossy(&o.stdout)))
-    {
-        return v;
+    // through to the AMD cards; a failure is cached too, as an empty answer
+    let cache = dir.join("nvidia");
+    if on_path("nvidia-smi") {
+        let text = match read(&cache) {
+            Some(t) if age_of(&cache, now_s) < NVIDIA_CACHE_S => t,
+            _ => {
+                let t = Command::new("timeout")
+                    .args([
+                        "2",
+                        "nvidia-smi",
+                        "--query-gpu=temperature.gpu,utilization.gpu",
+                        "--format=csv,noheader,nounits",
+                    ])
+                    .stderr(Stdio::null())
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                    .unwrap_or_default();
+                write_atomic(&cache, &t);
+                t
+            }
+        };
+        if let Some(v) = sm::parse_nvidia(&text) {
+            return v;
+        }
     }
     for card in glob("/sys/class/drm", "card") {
         let d = card.join("device");

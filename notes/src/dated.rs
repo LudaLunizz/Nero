@@ -152,7 +152,14 @@ pub fn parse_date(s: &str) -> Option<NaiveDateTime> {
         .filter(|(_, t)| t.len() <= 2)
         .filter_map(|(i, t)| Some((i, t.parse().ok()?)))
         .collect();
-    let (month, day) = match toks.iter().find_map(|t| month_of(t)) {
+    // the month word right after or before the day: in "mar. 15 déc." the "mar" is
+    // Tuesday, not March
+    let word_month = small.first().and_then(|&(i, _)| {
+        [i + 1, i.wrapping_sub(1)]
+            .iter()
+            .find_map(|&j| toks.get(j).and_then(|t| month_of(t)))
+    });
+    let (month, day) = match word_month {
         Some(m) => (m, small.first()?.1),
         None => {
             let (a, b) = (small.first()?.1, small.get(1)?.1);
@@ -298,6 +305,8 @@ mod tests {
             "2026-12-17 12:30"
         );
         assert_eq!(p("mardi 15 décembre 2026 10:00"), "2026-12-15 10:00");
+        assert_eq!(p("mar. 15 déc. 2026 10:00"), "2026-12-15 10:00");
+        assert_eq!(p("Gesendet: Mi., 2. Mär. 2026 08:00"), "2026-03-02 08:00");
         assert_eq!(p("Sat, 3 Oct 2026 07:00"), "2026-10-03 07:00");
         assert!(parse_date("no date here").is_none());
         assert!(parse_date("31/02/2026").is_none());

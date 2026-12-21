@@ -4,7 +4,7 @@ Third-party code in the Nero packages
 The nero command is built with these Rust crates. Each one is used under
 its MIT licence (they also offer Apache-2.0 or the Unlicense, see crates.io).
 
-  itoa 1.0.19, serde 1.0.229, serde_core 1.0.229, serde_json 1.0.154,
+  itoa 1.0.19, serde 1.0.230, serde_core 1.0.230, serde_json 1.0.157,
   zmij 1.0.23        David Tolnay, MIT text A below
   memchr 2.8.3       Andrew Gallant, MIT text B below
 

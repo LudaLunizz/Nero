@@ -735,8 +735,9 @@ const entryJson = (e) => ({
 });
 const canonical = (windows) => writeJson(windows.map(entryJson), false);
 
-/** The list without titles: what a shrink must keep for two saves in a row. */
-const shrinkKey = (windows) => canonical(windows.map((e) => Object.assign({}, e, { title: "" })));
+/** What a shrink must keep for two saves in a row: the sorted app ids only
+ * (titles, places and stacking change all the time). */
+const shrinkKey = (windows) => writeJson(windows.map((e) => e.app).sort(), false);
 
 /** What JS needs after reading the file at enable: {model, hasSaved}. */
 function start(file) {
@@ -879,18 +880,34 @@ function end(model, run) {
   return { model, ended: model.restore === null };
 }
 
-/** Does this window ({id, snap, live}) take one of the saved places? {model, run}. */
-function claim(model, w) {
+/** Does this window ({id, snap, live}) take one of the saved places? {model, run}.
+ * `others` = every window now, or null: places of closed windows (a splash) are
+ * free again, and a place whose title another window of the app has exactly is
+ * kept for it. */
+function claim(model, w, others) {
   const nothing = () => ({ model, run: null });
   if (!w.live || model.claimed.includes(w.id)) return nothing();
   const app = appOf(w.snap);
   if (app === null) return nothing();
   const r = model.restore;
   if (r === null) return nothing();
-  const i = matchWindow(r.saved, r.used, app, w.snap.title);
-  if (i === null) return nothing();
   // a model from JS with a short `used` list must not trap
   while (r.used.length < r.saved.length) r.used.push(false);
+  if (others) {
+    r.placed = r.placed.filter(([id, i]) => {
+      const open = others.some((o) => o.id === id);
+      if (!open && i < r.used.length) r.used[i] = false;
+      return open;
+    });
+  }
+  const taken = r.used.slice();
+  for (const o of others ?? []) {
+    if (o.id === w.id || o.snap.title === w.snap.title || model.claimed.includes(o.id) || appOf(o.snap) !== app) continue;
+    const j = r.saved.findIndex((e, k) => !taken[k] && e.app === app && e.title === o.snap.title);
+    if (j >= 0) taken[j] = true;
+  }
+  const i = matchWindow(r.saved, taken, app, w.snap.title);
+  if (i === null) return nothing();
   r.used[i] = true;
   r.placed.push([w.id, i]);
   model.claimed.push(w.id);
@@ -935,12 +952,14 @@ function layoutPlace(model, facts, run) {
     if (e.spot !== null) {
       const rect = fromSpot(e.spot, facts.monitors[m].workArea);
       // after a monitor move the frame is not known here: always set it then
-      if (!anyMax && !fullscreen && (moved || !rectEq(rect, w.frame))) out.push({ do: "moveResize", rect: outRect(rect) });
+      // not for one saved maximized: its saved frame would become its normal size
+      if (!anyMax && !fullscreen && !e.maximized && (moved || !rectEq(rect, w.frame))) out.push({ do: "moveResize", rect: outRect(rect) });
     }
   }
   if (e.maximized && !maximized) out.push({ do: "maximize" });
   if (e.above && !w.above) out.push({ do: "above" });
   if (e.minimized && !w.minimized) out.push({ do: "minimize" });
+  else if (!e.minimized && w.minimized) out.push({ do: "unminimize" });
   return out;
 }
 
@@ -983,6 +1002,8 @@ function missingApps(model) {
 }
 
 const basename = (p) => p.slice(p.lastIndexOf("/") + 1);
+/** Programs that start another program, so their name says nothing about the app. */
+const WRAPPERS = ["flatpak", "env", "sh", "bash", "python3", "snap"];
 
 /** Which of the missing apps to start ({start, autostart}), with `run` the
  * current restore. Running apps and apps the session autostarts are left alone. */
@@ -990,10 +1011,16 @@ function launchPlan(model, run, apps, autostart) {
   const plan = { start: [], autostart: [] };
   if (model.restore === null || model.restore.run !== run) return plan;
   const names = new Set();
+  // the user's folder comes first: its entry of a name hides the system one
+  const seen = new Set();
   for (const a of autostart) {
+    if (seen.has(a.name)) continue;
+    seen.add(a.name);
     if (a.hidden || !a.enabled) continue;
     names.add(a.name);
-    if (a.exec) names.add(basename(a.exec));
+    // a wrapper (`flatpak run x`) names no app: match those by file name only
+    const x = a.exec === null ? "" : basename(a.exec);
+    if (x && !WRAPPERS.includes(x)) names.add(x);
   }
   for (const id of missingApps(model)) {
     const app = apps.find((a) => a.id === id);
@@ -1101,7 +1128,8 @@ export const fns = {
   lyRestoreStart: (...a) =>
     restoreStart(arg(a, 0, "model", ModelDe), opt(a, 1, "file", OPT(STR), null), arg(a, 2, "skip", VEC(STR)), arg(a, 3, "manual", BOOL)),
   lyRestoreEnd: (...a) => end(arg(a, 0, "model", ModelDe), opt(a, 1, "run", OPT(U64), null)),
-  lyClaim: (...a) => claim(arg(a, 0, "model", ModelDe), arg(a, 1, "window", ClaimWin)),
+  // a[2]: every window now (optional), see claim
+  lyClaim: (...a) => claim(arg(a, 0, "model", ModelDe), arg(a, 1, "window", ClaimWin), opt(a, 2, "windows", OPT(VEC(ClaimWin)), null)),
   lyPlace: (...a) => layoutPlace(arg(a, 0, "model", ModelDe), arg(a, 1, "facts", PlaceFacts), opt(a, 2, "run", OPT(U64), null)),
   lyRestack: (...a) => restack(arg(a, 0, "model", ModelDe), arg(a, 1, "windows", VEC(StackWin)), arg(a, 2, "id", U64)),
   lyMissingApps: (...a) => missingApps(arg(a, 0, "model", ModelDe)),

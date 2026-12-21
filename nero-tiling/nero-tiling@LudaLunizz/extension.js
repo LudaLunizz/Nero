@@ -14,7 +14,7 @@ import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import * as SwitcherPopup from "resource:///org/gnome/shell/ui/switcherPopup.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
-import { layoutFor, tileRects, placeNew, tileAt, dropTarget, restoreRect, edgeTarget, assistantLayout, miniAt, holdEdges, holdSpan, holdStep, grabSides, linkedStep, tileOf, nextTile, enteringTile, withFull, retileAssign, onScreen } from "./logic.js";
+import { layoutFor, tileRects, placeNew, tileAt, dropTarget, restoreRect, edgeTarget, assistantLayout, miniAt, holdEdges, holdSpan, holdStep, grabSides, linkedStep, tileOf, nextTile, enteringTile, withFull, retileAssign, onScreen, fillRect } from "./logic.js";
 import { hookAppMenu, monitorForConnector, connectorOf } from "./appmenu.js";
 import { Overlay } from "./overlay.js";
 import { Indicator } from "./indicator.js";
@@ -212,7 +212,8 @@ export default class NeroTiling extends Extension {
   moveFocused(dir) {
     const w = global.display.focus_window;
     if (!w || !tileable(w) || w.is_fullscreen()) return;
-    if (isMax(w)) w.get_maximized ? w.unmaximize(Meta.MaximizeFlags.BOTH) : w.unmaximize();
+    const max = isMax(w);
+    if (max) w.get_maximized ? w.unmaximize(Meta.MaximizeFlags.BOTH) : w.unmaximize();
     const ws = w.get_workspace(), mon = w.get_monitor();
     if (!ws || mon < 0) return;
     const frame = plain(w.get_frame_rect());
@@ -220,7 +221,8 @@ export default class NeroTiling extends Extension {
     let i = tileOf(tiles, frame);
     if (i < 0) {
       i = tileAt(tiles, { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 });
-      if (i >= 0) w._neroOrig ??= frame;
+      // just unmaximized: on Wayland the frame is still the full screen until the app answers
+      if (i >= 0 && !max) w._neroOrig ??= frame;
       return void (i >= 0 && this._place(w, tiles[i]));
     }
     const j = nextTile(tiles, i, dir);
@@ -304,7 +306,7 @@ export default class NeroTiling extends Extension {
         menu.close();
         const r = tileRects(layouts[m.layout], wa, ...this._gaps())[m.tile];
         if (isMax(w)) w.get_maximized ? w.unmaximize(Meta.MaximizeFlags.BOTH) : w.unmaximize();
-        w._neroOrig ??= plain(w.get_frame_rect());
+        else w._neroOrig ??= plain(w.get_frame_rect());
         this._place(w, r);
       });
       box.add_child(b);
@@ -331,7 +333,7 @@ export default class NeroTiling extends Extension {
     if (!tileable(w) || isMax(w) || w.is_fullscreen()) return false;
     const ws = w.get_workspace(), mon = w.get_monitor();
     if (!ws || mon < 0) return false;
-    const r = call("growIntoFreeSpace", plain(w.get_frame_rect()), othersOn(ws, mon, w), plain(ws.get_work_area_for_monitor(mon)));
+    const r = fillRect(plain(w.get_frame_rect()), othersOn(ws, mon, w), plain(ws.get_work_area_for_monitor(mon)), ...this._gaps());
     if (r.width > 0 && r.height > 0) {
       w._neroOrig ??= plain(w.get_frame_rect());
       this._place(w, r);
@@ -367,6 +369,8 @@ export default class NeroTiling extends Extension {
   // window that was tiled gets its old size back once it moves.
   _onGrabBegin(w, op) {
     if (!w) return;
+    // the user has the window now: no pull back to the tile it was placed in
+    for (const id of w._neroKeepIds ?? []) this._dropTimer(id);
     const name = grabName(op);
     // with Ctrl, every moved window is held at a top edge, also one Nero does not tile
     if (name === "MOVING" && !(tileable(w) || w.is_fullscreen() || isMax(w)) && w.get_window_type() === Meta.WindowType.NORMAL) {
@@ -384,7 +388,7 @@ export default class NeroTiling extends Extension {
     if (name !== "MOVING") return;
     this._stopDrag();
     const [x, y] = global.get_pointer();
-    this._drag = { w, start: { x, y }, startFrame: plain(w.get_frame_rect()), spanFrom: -1, target: null, moved: false };
+    this._drag = { w, start: { x, y }, startFrame: plain(w.get_frame_rect()), fromMax: isMax(w) || w.is_fullscreen(), spanFrom: -1, target: null, moved: false };
     this._makeHolds(this._drag);
     this._dragTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => this._dragTick());
   }
@@ -511,7 +515,7 @@ export default class NeroTiling extends Extension {
     if (!(mods & Clutter.ModifierType.MOD1_MASK) || !this._on("span-tiles")) d.spanFrom = -1;
     else if (d.spanFrom < 0) d.spanFrom = tileAt(tiles, p);
     try {
-      d.target = dropTarget(tiles, othersOn(ws, mon, d.w), wa, p, d.spanFrom, this._gaps()[0]);
+      d.target = dropTarget(tiles, othersOn(ws, mon, d.w), wa, p, d.spanFrom, ...this._gaps());
     } catch (e) {
       console.error(`nero-tiling: drop target: ${e}`);
       d.target = tiles[tileAt(tiles, p)] ?? null;
@@ -614,10 +618,12 @@ export default class NeroTiling extends Extension {
     if (!this._on("keep-in-screen") || !w.get_compositor_private() || w.minimized || isMax(w) || w.is_fullscreen()) return;
     if (this._drag?.w === w || this._resize?.w === w) return; // the user has it now
     const f = plain(w.get_frame_rect());
-    if (f.width <= r.width && f.height <= r.height && f.x === r.x && f.y === r.y) return;
-    const ws = w.get_workspace(), mon = monitorAt({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+    const at = f.x === r.x && f.y === r.y;
+    if (at && f.width <= r.width && f.height <= r.height) return;
+    // moved off r since (nero-layout's restore, D-Bus Place): only slide it inside its own screen
+    const ws = w.get_workspace(), mon = at ? monitorAt({ x: r.x + r.width / 2, y: r.y + r.height / 2 }) : w.get_monitor();
     if (!ws || mon < 0) return;
-    const fit = call("fitToWorkArea", { x: r.x, y: r.y, width: f.width, height: f.height }, plain(ws.get_work_area_for_monitor(mon)));
+    const fit = call("fitToWorkArea", f, plain(ws.get_work_area_for_monitor(mon)));
     if (fit.x !== f.x || fit.y !== f.y || fit.width !== f.width || fit.height !== f.height) moveTo(w, fit);
   }
 
@@ -643,7 +649,8 @@ export default class NeroTiling extends Extension {
     if (d.max && w.get_monitor() !== d.mon) w.move_to_monitor(d.mon);
     if (d.max) return void (w.get_maximized ? w.maximize(Meta.MaximizeFlags.BOTH) : w.maximize());
     const r = d.target;
-    w._neroOrig = { ...d.startFrame };
+    // a maximized or fullscreen start frame is the whole screen, not a size to go back to
+    if (!d.fromMax) w._neroOrig = { ...d.startFrame };
     this._place(w, r);
   }
 
@@ -704,6 +711,8 @@ export default class NeroTiling extends Extension {
 
   // A window of an app with a saved screen opens there (when it is connected).
   _toHome(w) {
+    // on Wayland a dialog gets its parent after window-created: it stays by its parent
+    if (w.get_transient_for() || w.is_skip_taskbar()) return;
     const id = Shell.WindowTracker.get_default().get_window_app(w)?.get_id();
     const home = id && this._settings.get_value("app-screens").deepUnpack()[id];
     const mon = monitorForConnector(home);

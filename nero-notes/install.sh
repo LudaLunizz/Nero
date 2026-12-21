@@ -8,7 +8,8 @@
 set -Eeuo pipefail
 trap 'echo "install.sh: failed at line $LINENO" >&2' ERR
 cd "$(dirname "$(readlink -f "$0")")"
-BIN="${XDG_BIN_HOME:-$HOME/.local/bin}"
+# fixed: the unit (%h/.local/bin) and run.js look there, not in $XDG_BIN_HOME
+BIN="$HOME/.local/bin"
 UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 EXT="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/nero-notes@LudaLunizz"
 

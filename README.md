@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.png" width="860" alt="Nero, a window manager for GNOME: Wayland, GNOME 46 to 50, Rust core">
+  <img src="docs/banner.png" width="860" alt="Nero, a window manager for GNOME: Wayland, GNOME 49 to 50, Rust core">
 </p>
 
 <h3 align="center">Your GNOME desktop is broken. You just got used to it.</h3>
@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/LudaLunizz/Nero/releases/latest"><img src="https://img.shields.io/github/v/release/LudaLunizz/Nero?color=ff8a3d&label=release" alt="Latest release"></a>
   <a href="https://github.com/LudaLunizz/Nero/actions/workflows/test.yml"><img src="https://github.com/LudaLunizz/Nero/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
-  <img src="https://img.shields.io/badge/GNOME-46%E2%80%9350-6ea8fe" alt="GNOME 46 to 50">
+  <img src="https://img.shields.io/badge/GNOME-49%E2%80%9350-6ea8fe" alt="GNOME 49 to 50">
   <img src="https://img.shields.io/badge/core-Rust%20%E2%86%92%20wasm-ff8a3d" alt="Rust core, built to WebAssembly">
   <a href="#license"><img src="https://img.shields.io/badge/license-MIT-5fd08a" alt="MIT license"></a>
 </p>
@@ -30,8 +30,8 @@ a suggestion.
 Nero fixes all of that. Six standalone pieces, use whichever ones annoy you the
 most — or use them all and wonder why GNOME didn't ship this way.
 
-Wayland. GNOME 46–50. Multi-monitor. Rust core compiled to WebAssembly, running
-inside the shell with zero daemons and zero latency. MIT licensed.
+Wayland. GNOME 49–50. Multi-monitor. Rust core compiled to WebAssembly, running
+inside the shell with zero latency. MIT licensed.
 
 ---
 
@@ -70,7 +70,10 @@ windows spawning on the wrong edge of a portrait screen. It measures once on the
 first frame, nudges if needed, and never touches the window again.
 
 Also lets you pin password prompts to one specific monitor and kill that annoying
-dark overlay GNOME puts on every screen while a prompt is open.
+dark overlay GNOME puts on every screen while a prompt is open. This works for GNOME's
+own prompts. If another polkit agent (hyprpolkitagent, say) takes over the
+administrator prompt at login, that prompt is a normal window and the setting does not
+move it.
 
 ### 2. nero-tiling
 
@@ -104,8 +107,8 @@ thought it already did:
   something. Left, right, up, down. Done.
 - **Ctrl-linked resize** — grab an edge while holding Ctrl and every window
   touching that edge moves with it. The whole row breathes together.
-- **Layout editor per screen** — Tab switches monitors. Finally. Esc backs out
-  one step at a time. Layouts live in the tray icon.
+- **Layout editor per screen** — Tab switches monitors. Finally. Esc closes the
+  editor and drops the edits. Layouts live in the tray icon.
 - **Layouts per screen** — in Edit Layouts, the screen numbers under a layout
   pick where it is offered: tall layouts on the vertical screens, wide ones on
   the horizontal ones. The tray, the snap assistant and the window menu show
@@ -164,7 +167,9 @@ switches. Keyboard shortcut — only the focused monitor switches. Click a windo
 a hidden workspace — only its monitor flips.
 
 Three-finger swipe on a touchpad switches just the monitor under your hand. There's
-even a scroll speed setting because GNOME still doesn't have one.
+even a scroll speed setting because GNOME still doesn't have one. The scroll speed is
+a plugin that stays after Workspaces is turned off or removed: set it back to 100 %
+first.
 
 Your monitors are independent. They should act like it.
 
@@ -177,6 +182,8 @@ Your monitors are independent. They should act like it.
 A proper taskbar: Dash to Panel at the bottom of every monitor, one icon per app
 with window previews, and a built-in system monitor showing CPU, GPU, RAM, network,
 and your Claude Code usage — all updating every second from a Rust binary.
+For the usage it reads your Claude Code login token (`~/.claude/.credentials.json`)
+and sends it only to `api.anthropic.com`, every 5 minutes and when you click refresh.
 
 The Argos buttons can live on a different monitor than your main panel if you want
 your status info out of the way. Changed your mind? `nero taskbar undo` puts back
@@ -262,7 +269,9 @@ geometry — it's all Rust, compiled to WebAssembly. GNOME Shell only lets JavaS
 touch windows, so the extensions are thin JS wrappers that ask the core where things
 go and carry out what comes back.
 
-No daemon. The core needs no D-Bus (only nero-layout's optional window API uses it). Synchronous, in-process, and a Rust panic becomes a JS
+The GNOME extensions need no daemon: the core runs in the shell and needs no D-Bus
+(only nero-layout's optional window API uses it). Nero Notes runs as its own user
+service, and on KDE nero-session does. Synchronous, in-process, and a Rust panic becomes a JS
 exception instead of crashing your desktop. If the core is missing or broken, the
 extensions fall back to what GNOME does on its own: a password
 prompt still opens, a drag still drops.
@@ -277,7 +286,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.24.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.39.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
@@ -287,8 +296,8 @@ The `nero` command is not zipped: build it from source as below.
 **As a package:** each release since 0.2.11 also has a `.deb` and an
 `.rpm` (check them against `SHA256SUMS-packages.txt`). One package holds the `nero`
 command and keep-onscreen, nero-tiling, nero-layout and nero-workspaces, installed for every
-user in `/usr/share/gnome-shell/extensions`. It needs GNOME Shell 46 or newer
-(Ubuntu 24.04, Fedora 40, or newer).
+user in `/usr/share/gnome-shell/extensions`. It needs GNOME Shell 49 or newer
+(Ubuntu 25.10, Fedora 43, or newer).
 
 ```sh
 sudo apt install ./nero_*_amd64.deb      # Debian, Ubuntu, Mint, Pop!_OS
@@ -304,7 +313,8 @@ packaged one. To build the packages yourself, run `packaging/build-packages.sh`
 (needs `dpkg-deb` and/or `rpmbuild`). There's no Flatpak: GNOME Shell only loads
 extensions from those two folders, and a Flatpak can't put files there.
 
-**From source:** you need Rust (edition 2024) with the WebAssembly target:
+**From source:** you need `python3` (`core/build.sh` uses it) and Rust (edition 2024)
+with the WebAssembly target:
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -317,6 +327,7 @@ Then pick your parts:
 
 ```sh
 ./core/build.sh
+mkdir -p ~/.local/share/gnome-shell/extensions
 cp -r keep-onscreen/nero-keep-onscreen@LudaLunizz ~/.local/share/gnome-shell/extensions/
 glib-compile-schemas ~/.local/share/gnome-shell/extensions/nero-keep-onscreen@LudaLunizz/schemas
 # log out, log back in, then:
@@ -331,6 +342,7 @@ gnome-extensions enable nero-keep-onscreen@LudaLunizz
 ```sh
 ./core/build.sh
 ./tests/run.sh                            # logic tests (needs gjs)
+mkdir -p ~/.local/share/gnome-shell/extensions
 cp -r nero-tiling/nero-tiling@LudaLunizz ~/.local/share/gnome-shell/extensions/
 glib-compile-schemas ~/.local/share/gnome-shell/extensions/nero-tiling@LudaLunizz/schemas
 # log out, log back in, then (switch Tiling Shell off first if you have it):
@@ -344,6 +356,7 @@ gnome-extensions enable nero-tiling@LudaLunizz
 
 ```sh
 ./core/build.sh
+mkdir -p ~/.local/share/gnome-shell/extensions
 cp -r nero-layout/nero-layout@LudaLunizz ~/.local/share/gnome-shell/extensions/
 glib-compile-schemas ~/.local/share/gnome-shell/extensions/nero-layout@LudaLunizz/schemas
 # log out, log back in, then:
@@ -360,6 +373,7 @@ to `true` to restore without logging out.
 
 ```sh
 ./core/build.sh
+mkdir -p ~/.local/share/gnome-shell/extensions
 cp -r nero-workspaces/nero-workspaces@LudaLunizz ~/.local/share/gnome-shell/extensions/
 glib-compile-schemas ~/.local/share/gnome-shell/extensions/nero-workspaces@LudaLunizz/schemas
 # log out, log back in, then:
@@ -394,7 +408,7 @@ checked against the Rust core function by function (`kde/tests/run.sh`). From a
 clone, with cargo and kpackagetool6:
 
 ```sh
-kde/install.sh            # the KWin script and nero-session, running at once
+kde/install.sh            # the KWin script and nero-session; an update runs after the next login
 nero-notes/install.sh     # optional: the notes, with a tray icon
 kde/install.sh --remove   # switch off and remove
 ```
@@ -421,8 +435,7 @@ Window Management > KWin Scripts > Nero; turn Nero off and on to apply them.
 Try changes in a nested shell so you don't have to relog every time:
 
 ```sh
-dbus-run-session -- gnome-shell --devkit --wayland    # GNOME 49 and newer
-dbus-run-session -- gnome-shell --nested --wayland    # GNOME 46 to 48
+dbus-run-session -- gnome-shell --devkit --wayland
 ```
 
 Use a separate dconf profile so your real settings stay clean.

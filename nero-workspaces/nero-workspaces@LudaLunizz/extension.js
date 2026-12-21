@@ -585,7 +585,12 @@ export default class NeroWorkspaces extends Extension {
             if (action === 'SWITCH_WORKSPACE') {
                 this._settings.set_string('saved-dtp-scroll', action);
                 s.set_string('scroll-panel-action', 'NOTHING');
+            } else if (action !== 'NOTHING') {
+                this._settings.set_string('saved-dtp-scroll', ''); // the user's own pick: nothing to give back
             }
+            // a pick made in Dash to Panel's settings applies at once, not at the next login
+            this._dtpScroll = s;
+            this._dtpScrollId = s.connect('changed::scroll-panel-action', () => this._hookPanels());
         }
         if (this._settings.get_string('saved-dtp-scroll') !== 'SWITCH_WORKSPACE')
             return; // the user picked another panel scroll action: leave it
@@ -628,6 +633,10 @@ export default class NeroWorkspaces extends Extension {
         }
         this._dtp = null;
         this._dtpCreatedId = 0;
+        if (this._dtpScrollId)
+            this._dtpScroll.disconnect(this._dtpScrollId);
+        this._dtpScroll = null;
+        this._dtpScrollId = 0;
         if (this._settings && !this._reg)
             this._giveBackDtpScroll(); // disabling
     }

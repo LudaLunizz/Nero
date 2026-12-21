@@ -32,6 +32,12 @@ VERSION="$(version_of cli/Cargo.toml)"
 [ -n "$VERSION" ] || { echo "no version in cli/Cargo.toml" >&2; exit 1; }
 [ "$VERSION" = "$(version_of core/Cargo.toml)" ] ||
   { echo "cli ($VERSION) and core ($(version_of core/Cargo.toml)) versions differ" >&2; exit 1; }
+# the licence file names each built-in crate's version: it must match the lock
+grep -oE '\b[a-z_]+ [0-9]+\.[0-9]+\.[0-9]+' packaging/THIRD-PARTY-LICENSES.txt |
+  while read -r crate v; do
+    grep -A1 -x "name = \"$crate\"" cli/Cargo.lock | grep -qx "version = \"$v\"" ||
+      { echo "THIRD-PARTY-LICENSES.txt names $crate $v, cli/Cargo.lock has another version" >&2; exit 1; }
+  done
 
 case "$(uname -m)" in
   x86_64) DEB_ARCH=amd64 RPM_ARCH=x86_64 ;;
@@ -100,7 +106,7 @@ build_deb() {
     echo "Architecture: $DEB_ARCH"
     echo "Maintainer: LudaLunizz <33155561+LudaLunizz@users.noreply.github.com>"
     echo "Installed-Size: $(du -sk --exclude=DEBIAN "$root" | cut -f1)"
-    echo "Depends: libc6 (>= $GLIBC), gnome-shell (>= 46)"
+    echo "Depends: libc6 (>= $GLIBC), gnome-shell (>= 49)"
     echo "Section: gnome"
     echo "Priority: optional"
     echo "Homepage: https://github.com/LudaLunizz/Nero"
@@ -121,7 +127,7 @@ build_rpm() {
     echo "Summary: $SUMMARY"
     echo "License: MIT"
     echo "URL: https://github.com/LudaLunizz/Nero"
-    echo "Requires: gnome-shell >= 46"
+    echo "Requires: gnome-shell >= 49"
     # the binary is already built and stripped: no debug package, no build-id links
     echo "%global debug_package %{nil}"
     echo "%global _build_id_links none"

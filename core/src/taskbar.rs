@@ -89,7 +89,7 @@ pub fn backup_name(stamp: &str) -> String {
 
 /// The newest setup backup among these file names: `dash-to-panel-STAMP.dconf`
 /// or `dash-to-panel-STAMP-N.dconf` (a second one in the same second). Other
-/// files (the `-before-undo` save of a failed undo) are never picked. As plain
+/// files (the `-before-undo` and `-before-setup` saves) are never picked. As plain
 /// strings `...-2.dconf` would sort before `....dconf`, so it is (stamp, N).
 pub fn latest_backup(names: &[String]) -> Option<&String> {
     let key = |n: &String| -> Option<(String, u32)> {
@@ -174,6 +174,9 @@ pub struct Record {
     /// `None` while Argos was not installed at setup time.
     pub argos_enabled: Option<bool>,
     pub sysmon: SysmonBefore,
+    /// The mode of the saved script (`Saved`); records from before it was kept get 0o755.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sysmon_mode: Option<u32>,
     /// The split extension was put in by setup (not there before).
     pub split_added: bool,
     /// The split extension was there before: its `monitor` setting then
@@ -194,6 +197,8 @@ pub enum SysmonBefore {
     Wrapper,
     /// Another script, saved under this file name in the state folder.
     Saved(String),
+    /// A symlink to this path: undo puts the link back, not a copy.
+    Link(String),
 }
 
 /// What a setup run found, before it changes anything.
@@ -215,6 +220,7 @@ pub fn merge_record(old: Option<Record>, found: &Found, dconf_backup: &str) -> R
             dtp_enabled: found.dtp_enabled,
             argos_enabled: found.argos_enabled,
             sysmon: SysmonBefore::Untouched,
+            sysmon_mode: None,
             split_added: false,
             split_monitor: None,
         },
@@ -227,10 +233,12 @@ pub fn merge_record(old: Option<Record>, found: &Found, dconf_backup: &str) -> R
     }
 }
 
-/// The record once the sysmon script was looked at (`before` = what was there).
-pub fn note_sysmon(r: &mut Record, before: SysmonBefore) {
+/// The record once the sysmon script was looked at (`before` = what was there,
+/// `mode` = its permission bits).
+pub fn note_sysmon(r: &mut Record, before: SysmonBefore, mode: Option<u32>) {
     if r.sysmon == SysmonBefore::Untouched {
         r.sysmon = before;
+        r.sysmon_mode = mode;
     }
 }
 
@@ -250,8 +258,10 @@ pub enum UndoStep {
     LoadDconf(String),
     Enable(&'static str),
     Disable(&'static str),
-    /// Put the saved script back.
-    RestoreSysmon(String),
+    /// Put the saved script back, with this mode.
+    RestoreSysmon(String, u32),
+    /// Put the symlink back, pointing here.
+    RestoreSysmonLink(String),
     /// Remove the wrapper (there was no script before).
     RemoveSysmon,
     /// Disable and remove the split extension.
@@ -269,7 +279,11 @@ pub fn undo_steps(r: &Record) -> Vec<UndoStep> {
         v.push(UndoStep::RestoreSplitMonitor(m.clone()));
     }
     match &r.sysmon {
-        SysmonBefore::Saved(f) => v.push(UndoStep::RestoreSysmon(f.clone())),
+        SysmonBefore::Saved(f) => v.push(UndoStep::RestoreSysmon(
+            f.clone(),
+            r.sysmon_mode.unwrap_or(0o755),
+        )),
+        SysmonBefore::Link(to) => v.push(UndoStep::RestoreSysmonLink(to.clone())),
         SysmonBefore::Absent => v.push(UndoStep::RemoveSysmon),
         SysmonBefore::Untouched | SysmonBefore::Wrapper => {}
     }
@@ -420,6 +434,12 @@ mod tests {
             "dash-to-panel-20261128-090000-before-undo.dconf",
         ]);
         assert_eq!(latest_backup(&undo).unwrap(), &undo[0]);
+        // nor the dump a repeated setup makes
+        let again = a(&[
+            "dash-to-panel-20261127-013000.dconf",
+            "dash-to-panel-20261128-090000-before-setup.dconf",
+        ]);
+        assert_eq!(latest_backup(&again).unwrap(), &again[0]);
         assert!(already_undone(&a(&[
             "taskbar-setup.20261128-090000.undone.json"
         ])));
@@ -464,14 +484,18 @@ mod tests {
     #[test]
     fn a_second_setup_keeps_the_first_record() {
         let mut first = merge_record(None, &found(true, false, None), "dash-to-panel-1.dconf");
-        note_sysmon(&mut first, SysmonBefore::Saved("sysmon.1s.sh.1.bak".into()));
+        note_sysmon(
+            &mut first,
+            SysmonBefore::Saved("sysmon.1s.sh.1.bak".into()),
+            Some(0o700),
+        );
         // second run: the dock is now off, DtP on, the script is the wrapper, Argos now there
         let mut second = merge_record(
             Some(first.clone()),
             &found(false, true, Some(true)),
             "dash-to-panel-2.dconf",
         );
-        note_sysmon(&mut second, SysmonBefore::Wrapper);
+        note_sysmon(&mut second, SysmonBefore::Wrapper, Some(0o755));
         note_split(&mut second, false, None);
         assert_eq!(second.dconf_backup, "dash-to-panel-1.dconf");
         assert!(second.dock_enabled && !second.dtp_enabled);
@@ -479,6 +503,7 @@ mod tests {
             second.sysmon,
             SysmonBefore::Saved("sysmon.1s.sh.1.bak".into())
         );
+        assert_eq!(second.sysmon_mode, Some(0o700));
         assert_eq!(second.argos_enabled, Some(true));
         assert!(second.split_added);
         // a split that was there before setup is never removed
@@ -510,6 +535,7 @@ mod tests {
             dtp_enabled: false,
             argos_enabled: Some(false),
             sysmon: SysmonBefore::Saved("s.bak".into()),
+            sysmon_mode: None,
             split_added: true,
             split_monitor: None,
         };
@@ -518,7 +544,8 @@ mod tests {
             [
                 UndoStep::LoadDconf("dash-to-panel-1.dconf".into()),
                 UndoStep::RemoveSplit,
-                UndoStep::RestoreSysmon("s.bak".into()),
+                // a record from before the mode was kept: executable
+                UndoStep::RestoreSysmon("s.bak".into(), 0o755),
                 UndoStep::Disable(ARGOS),
                 UndoStep::Disable(DTP),
                 UndoStep::Enable(UBUNTU_DOCK),
@@ -539,6 +566,11 @@ mod tests {
             ..Record::default()
         };
         assert!(undo_steps(&r).contains(&UndoStep::RemoveSysmon));
+        let link = Record {
+            sysmon: SysmonBefore::Link("/x/sysmon.sh".into()),
+            ..Record::default()
+        };
+        assert!(undo_steps(&link).contains(&UndoStep::RestoreSysmonLink("/x/sysmon.sh".into())));
         // the record survives a round trip through its file
         let json = serde_json::to_string(&r).unwrap();
         assert_eq!(serde_json::from_str::<Record>(&json).unwrap(), r);

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Install Nero for KDE Plasma (6.8 or newer, Wayland) for this user: the nero
-# KWin script, switched on and (re)loaded at once, no re-login needed, and
-# nero-session (~/.local/bin; the KWin script's first call starts it), built with
-# cargo unless SESSION_BIN=path names a built one.
+# KWin script, switched on and loaded at once (an update runs after the next login:
+# KWin keeps a loaded script's code until it restarts), and nero-session
+# (~/.local/bin; the KWin script's first call starts it), built with cargo unless
+# SESSION_BIN=path names a built one.
 #   kde/install.sh            install or update
 # The first install also turns on KDE's own per-monitor desktops (GNOME Nero's
 # nero-workspaces), 4 of them and the switch OSD, keeping the old values for --remove.
@@ -19,8 +20,8 @@ setcfg() { kwriteconfig6 --file kwinrc --group "$1" --key "$2" --type bool "$3";
 vdm() { busctl --user "$1" org.kde.KWin /VirtualDesktopManager org.kde.KWin.VirtualDesktopManager "${@:2}"; }
 reload_bus() { busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig >/dev/null || true; }
 
-kwin unloadScript s nero >/dev/null || true
 if [ "${1:-}" = --remove ]; then
+  kwin unloadScript s nero >/dev/null || true
   kwriteconfig6 --file kwinrc --group Plugins --key neroEnabled false
   kpackagetool6 --type KWin/Script --remove nero >/dev/null 2>&1 || true
   saved="$(kcfg Script-nero SavedWorkspaces)"
@@ -51,8 +52,12 @@ systemctl --user daemon-reload
 systemctl --user try-restart nero-session.service
 reload_bus
 
-if [ -z "$(kcfg Script-nero SavedWorkspaces)" ]; then
-  kwriteconfig6 --file kwinrc --group Script-nero --key SavedWorkspaces \
+upgrade=
+if kpackagetool6 --type KWin/Script --show nero >/dev/null 2>&1; then upgrade=1; fi
+# The script is installed after this block, so a run that failed in it is completed
+# by the next one; SavedWorkspaces keeps the values from before the first try.
+if [ -z "$(kcfg Script-nero SavedWorkspaces)" ] || [ -z "$upgrade" ]; then
+  [ -n "$(kcfg Script-nero SavedWorkspaces)" ] || kwriteconfig6 --file kwinrc --group Script-nero --key SavedWorkspaces \
     "$(kcfg Windows PerOutputVirtualDesktops false),$(kcfg Plugins desktopchangeosdEnabled false)"
   setcfg Windows PerOutputVirtualDesktops true
   setcfg Plugins desktopchangeosdEnabled true
@@ -68,7 +73,9 @@ logic=../nero-tiling/nero-tiling@LudaLunizz/logic.js
 if [ -e "$logic" ]; then cp "$logic" nero-kwin/contents/code/logic.js; fi
 [ -e nero-kwin/contents/code/logic.js ] || { echo "kde/install.sh: $logic not found (run it from the Nero repo)" >&2; exit 1; }
 
-if kpackagetool6 --type KWin/Script --show nero >/dev/null 2>&1; then
+# unloaded only now: a failed build above leaves the running script alone
+kwin unloadScript s nero >/dev/null || true
+if [ -n "$upgrade" ]; then
   kpackagetool6 --type KWin/Script --upgrade nero-kwin >/dev/null
 else
   kpackagetool6 --type KWin/Script --install nero-kwin >/dev/null
@@ -76,4 +83,9 @@ fi
 kwriteconfig6 --file kwinrc --group Plugins --key neroEnabled true
 kwin start >/dev/null
 kwin isScriptLoaded s nero | grep -qx "b true" || { echo "kde/install.sh: installed, but KWin did not load it: journalctl --user -b | grep -i nero" >&2; exit 1; }
-echo "Nero for KDE $(sed -n 's/.*"Version": "\(.*\)".*/\1/p' nero-kwin/metadata.json) installed and running"
+version="$(sed -n 's/.*"Version": "\(.*\)".*/\1/p' nero-kwin/metadata.json)"
+if [ -n "$upgrade" ]; then
+  echo "Nero for KDE $version installed: log out and in to run the new version (KWin keeps the old one until then)"
+else
+  echo "Nero for KDE $version installed and running"
+fi

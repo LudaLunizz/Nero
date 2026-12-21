@@ -111,23 +111,6 @@ pub fn fit_to_free_space(tile: &Rect, occupied: &[Rect], vacant_tiles: &[Rect]) 
     Rect::from_edges(left, top, right, bottom)
 }
 
-/// Indexes of the rects that share an edge with rect (within tol pixels).
-pub fn touching_rects(rect: &Rect, rects: &[Rect], tol: f64) -> Vec<usize> {
-    let (rl, rt, rr, rb) = (rect.x, rect.y, rect.right(), rect.bottom());
-    rects
-        .iter()
-        .enumerate()
-        .filter(|(_, o)| {
-            let (l, t, r, b) = (o.x, o.y, o.right(), o.bottom());
-            let span_x = l < rr && r > rl;
-            let span_y = t < rb && b > rt;
-            (span_x && ((b - rt).abs() <= tol || (t - rb).abs() <= tol))
-                || (span_y && ((r - rl).abs() <= tol || (l - rr).abs() <= tol))
-        })
-        .map(|(i, _)| i)
-        .collect()
-}
-
 /// Each window belongs to the tile it matches best (intersection over union);
 /// tiles that belong to no window are free, even when a grown window covers
 /// them. Returns the indexes of the free tiles.
@@ -309,14 +292,14 @@ pub fn fluid_shape(
                 && is_tile_vacant(t, obstacles)
         })
         .collect();
+    // a shape much smaller than the tile under the pointer is no use, however it came about
+    let under = tiles.iter().find(|t| t.contains(p));
+    let fits = |s: Rect| {
+        (!under.is_some_and(|u| s.width < u.width * min_size || s.height < u.height * min_size))
+            .then_some(s)
+    };
     if inside.len() <= 1 {
-        let under = tiles.iter().find(|t| t.contains(p));
-        if let (true, Some(u)) = (inside.is_empty(), under)
-            && (free.width < u.width * min_size || free.height < u.height * min_size)
-        {
-            return None;
-        }
-        return Some(free);
+        return fits(free);
     }
     let home = inside.iter().position(|t| t.contains(p)).or_else(|| {
         let mut best = f64::INFINITY;
@@ -367,7 +350,7 @@ pub fn fluid_shape(
     } else if let Some((nl, nr)) = follow_columns(&free, obstacles, p.x, tol) {
         (l, r) = (nl, nr);
     }
-    Some(Rect::from_edges(l, t, r, b))
+    fits(Rect::from_edges(l, t, r, b))
 }
 
 /// The open space's span around x, cut at the side edges of the windows that

@@ -16,10 +16,10 @@ pub struct State {
 }
 
 pub fn state() -> State {
-    let board = notes::is_open(&crate::board::lock_path());
+    // the notes counted apart: open_count() less a board that closed in between went below 0
     State {
-        notes: notes::open_count() - usize::from(board),
-        board,
+        notes: notes::open_notes(),
+        board: notes::is_open(&crate::board::lock_path()),
     }
 }
 
@@ -43,7 +43,7 @@ fn show_hide(hide: bool, n: bool, b: bool) {
     std::thread::spawn(move || {
         if hide {
             if let Err(e) = notes::hide_all(n, b) {
-                eprintln!("nero-notes: tray: cannot hide: {e}");
+                elog!("nero-notes: tray: cannot hide: {e}");
             }
         } else {
             notes::open_all(/* all = */ true, n, b);
@@ -61,7 +61,7 @@ fn run(what: &str, args: &[&str]) {
             .map(|_| ())
     };
     if let Err(e) = r {
-        eprintln!("nero-notes: tray: {what} {args:?}: {e}");
+        elog!("nero-notes: tray: {what} {args:?}: {e}");
     }
 }
 
@@ -114,7 +114,7 @@ impl ksni::Tray for Tray {
                         && !crate::store::read_board_settings().is_some_and(|s| s.board)
                         && let Err(e) = crate::store::write_setting("board", true.into())
                     {
-                        eprintln!("nero-notes: tray: cannot turn the board on: {e}");
+                        elog!("nero-notes: tray: cannot turn the board on: {e}");
                     }
                     show_hide(t.0.board, false, true)
                 }),
@@ -153,9 +153,10 @@ impl ksni::Tray for Tray {
 /// second). A desktop without a tray only gets a line in the log.
 pub fn start() {
     std::thread::spawn(|| {
-        let handle = match Tray(state()).spawn() {
+        // a tray watcher that starts after us (login order) still gets the icon
+        let handle = match Tray(state()).assume_sni_available(true).spawn() {
             Ok(h) => h,
-            Err(e) => return eprintln!("nero-notes: no tray icon: {e}"),
+            Err(e) => return elog!("nero-notes: no tray icon: {e}"),
         };
         let mut last = state();
         while !crate::quit::requested() {

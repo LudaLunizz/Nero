@@ -18,8 +18,8 @@ const PROMPTS = new Set([
 
 let env = null; // {workspace, config, dbus, timer, log, qrect, preview, areas}
 let cfg = null;
-let drag = null; // {w, d: hold state, shut}
-let dimOff = false; // we unloaded KWin's dimscreen effect
+let drag = null; // {w, d: hold state, shut, start: frame}
+let dim = "on"; // "off": we unloaded KWin's dimscreen effect; "asking": is it loaded?
 const watched = new Map(); // window -> [[signal, handler]]
 
 // A plain copy: QML value types (rect, point) are live references.
@@ -63,9 +63,11 @@ function fit(w) {
   if (r) setFrame(w, r);
 }
 
+const isPrompt = (w) => PROMPTS.has(String(w.resourceClass).toLowerCase());
+
 // A password prompt goes to the chosen screen, centred in its work area.
 function placePrompt(w) {
-  if (!cfg.promptScreen || !PROMPTS.has(String(w.resourceClass).toLowerCase())) return;
+  if (!cfg.promptScreen || !isPrompt(w)) return;
   const out = env.workspace.screens.find((o) => o.name === cfg.promptScreen);
   if (!out) return; // not connected now: KDE places it as usual
   if (w.output !== out) env.workspace.sendClientToScreen(w, out);
@@ -92,7 +94,7 @@ function watch(w) {
   if (watched.has(w) || !(w.normalWindow || w.dialog)) return;
   watched.set(w, []);
   on(w, w.interactiveMoveResizeStarted, () => {
-    drag = w.move && cfg.topHold ? { w: w, d: holdBegin(env.workspace.screens.map((o) => rect(o.geometry)), rect(w.frameGeometry)), shut: false } : null;
+    drag = w.move && cfg.topHold ? { w: w, d: holdBegin(env.workspace.screens.map((o) => rect(o.geometry)), rect(w.frameGeometry)), shut: false, start: rect(w.frameGeometry) } : null;
   });
   // The window is not held during the drag: on Wayland KWin puts it back under
   // the pointer on every commit of the app (XdgToplevelWindow::handleRoleCommit),
@@ -108,10 +110,12 @@ function watch(w) {
   });
   on(w, w.interactiveMoveResizeFinished, () => {
     if (!drag || drag.w !== w) return;
-    const d = drag.d, fill = shutTop(drag);
+    const d = drag.d, fill = shutTop(drag), start = drag.start;
     if (drag.outline) env.preview.hide();
     drag = null;
-    if (!d.rect) return;
+    // Escape: KWin put the window back where the drag started, so it stays there
+    const f = w.frameGeometry;
+    if (!d.rect || (f.x === start.x && f.y === start.y && f.width === start.width && f.height === start.height)) return;
     setFrame(w, d.rect);
     // a shut drag held on the top row fills the screen (GNOME's Ctrl-drag, user 18 Dec)
     if (fill && w.maximizable) w.setMaximize(true, true);
@@ -127,7 +131,8 @@ function added(w) {
   }
   watch(w);
   layout.added(w);
-  if (!layout.restoring()) tryLog("auto-tiling", () => tiling.added(w));
+  // a prompt keeps the place placePrompt or KDE gave it
+  if (!layout.restoring() && !isPrompt(w)) tryLog("auto-tiling", () => tiling.added(w));
 }
 
 function tryLog(what, fn) {
@@ -144,10 +149,21 @@ function removed(w) {
   layout.removed(w);
 }
 
+// Off unloads KWin's dimscreen effect only if it is loaded, and on loads only what
+// Nero unloaded: a user who switched it off in KDE keeps it off.
 function setDim(want) {
-  const effect = (method) => env.dbus("org.kde.KWin", "/Effects", "org.kde.kwin.Effects", method, ["dimscreen"]);
-  if (!want && !dimOff) { effect("unloadEffect"); dimOff = true; }
-  else if (want && dimOff) { effect("loadEffect"); dimOff = false; }
+  const effect = (method, done) => env.dbus("org.kde.KWin", "/Effects", "org.kde.kwin.Effects", method, ["dimscreen"], done);
+  if (!want && dim === "on") {
+    dim = "asking";
+    effect("isEffectLoaded", (r) => {
+      if (dim !== "asking") return; // switched on again meanwhile
+      if (r && r[0]) { effect("unloadEffect"); dim = "off"; }
+      else dim = "on";
+    });
+  } else if (want && dim !== "on") {
+    if (dim === "off") effect("loadEffect");
+    dim = "on";
+  }
 }
 
 export function start(e) {

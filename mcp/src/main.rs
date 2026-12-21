@@ -85,11 +85,28 @@ struct Nero {
 fn reply(r: zbus::Result<String>) -> Result<CallToolResult, ErrorData> {
     Ok(match r {
         Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
-        Err(e) => CallToolResult::error(vec![ContentBlock::text(match e {
-            zbus::Error::MethodError(_, Some(msg), _) => msg,
-            e => format!("{e} (is the Nero Layout extension enabled?)"),
-        })]),
+        Err(e) => CallToolResult::error(vec![ContentBlock::text(error_text(e))]),
     })
+}
+
+/// The refusal's own reason, or the error with a hint at what may not be running.
+fn error_text(e: zbus::Error) -> String {
+    use zbus::fdo::Error as Fdo;
+    let hint = |e: &dyn std::fmt::Display| {
+        format!(
+            "{e} (is Nero running? On GNOME: the Nero Layout extension enabled; on KDE Plasma: nero-session)"
+        )
+    };
+    match e {
+        zbus::Error::MethodError(_, Some(msg), _) => msg,
+        // nero-session refuses with org.freedesktop.DBus.Error.Failed or InvalidArgs,
+        // which zbus hands over as these
+        zbus::Error::FDO(f) => match *f {
+            Fdo::Failed(msg) | Fdo::InvalidArgs(msg) => msg,
+            f => hint(&f),
+        },
+        e => hint(&e),
+    }
 }
 
 #[tool_router]
@@ -191,7 +208,7 @@ const HELP: &str = "nero-mcp: MCP server (stdio) for Nero's window API
   nero-mcp                 tools: list_windows, list_monitors, place_window, window_action
   nero-mcp --allow-close   also close_window
 
-Needs the Nero Layout extension enabled. Add to Claude Code with:
+Needs the Nero Layout extension enabled on GNOME, or nero-session running on KDE Plasma. Add to Claude Code with:
   claude mcp add nero -- nero-mcp";
 
 #[tokio::main(flavor = "current_thread")]
@@ -242,6 +259,19 @@ fn service(current_desktop: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refusals_pass_their_reason_on() {
+        use zbus::fdo::Error as Fdo;
+        let fdo = |e: Fdo| error_text(zbus::Error::FDO(Box::new(e)));
+        assert_eq!(fdo(Fdo::Failed("no window 7".into())), "no window 7");
+        assert_eq!(fdo(Fdo::InvalidArgs("no id".into())), "no id");
+        let other = fdo(Fdo::ServiceUnknown("gone".into()));
+        assert!(
+            other.contains("nero-session") && other.contains("Nero Layout"),
+            "{other}"
+        );
+    }
 
     #[test]
     fn kde_asks_nero_session() {

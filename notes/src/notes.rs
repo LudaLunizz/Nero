@@ -81,14 +81,14 @@ pub fn run_note(id: Option<String>, at: Option<[f32; 2]>) -> eframe::Result {
     let id = match id {
         Some(id) if store::valid_note_id(&id) => id,
         Some(id) => {
-            eprintln!("nero-notes: invalid note id {id:?}");
+            elog!("nero-notes: invalid note id {id:?}");
             std::process::exit(2);
         }
         None => uuid::Uuid::new_v4().simple().to_string()[..12].to_owned(),
     };
     let dir = store::notes_dir();
     if let Err(e) = std::fs::create_dir_all(&dir) {
-        eprintln!("nero-notes: cannot create {}: {e}", dir.display());
+        elog!("nero-notes: cannot create {}: {e}", dir.display());
         std::process::exit(1);
     }
     wait_for_key();
@@ -104,7 +104,7 @@ pub fn run_note(id: Option<String>, at: Option<[f32; 2]>) -> eframe::Result {
     } else if explicit {
         // a note asked for by id is an existing one: it was deleted meanwhile (its
         // lock file goes with it), so do not bring it back empty
-        eprintln!("nero-notes: note {id} does not exist");
+        elog!("nero-notes: note {id} does not exist");
         // the lock file this run made: the note file is gone, so nothing else needs it
         remove_lock(&dir.join(format!("{id}.lock")));
         drop(lock);
@@ -118,7 +118,7 @@ pub fn run_note(id: Option<String>, at: Option<[f32; 2]>) -> eframe::Result {
         note.pos = at;
     }
     if let Err(e) = store::save_json(&path, &note) {
-        eprintln!("nero-notes: cannot save note: {e}");
+        elog!("nero-notes: cannot save note: {e}");
     }
 
     let mut vp = egui::ViewportBuilder::default()
@@ -162,7 +162,7 @@ pub fn run_note(id: Option<String>, at: Option<[f32; 2]>) -> eframe::Result {
             let settings = store::settings_file();
             if let Some(dir) = settings.parent() {
                 if let Err(e) = std::fs::create_dir_all(dir) {
-                    eprintln!("nero-notes: {}: {e}", dir.display());
+                    elog!("nero-notes: {}: {e}", dir.display());
                 }
                 crate::quit::watch_file(&cc.egui_ctx, dir, "settings.json");
             }
@@ -172,6 +172,10 @@ pub fn run_note(id: Option<String>, at: Option<[f32; 2]>) -> eframe::Result {
         }),
     )
 }
+
+/// The exit code for a key problem a restart cannot fix: the service unit lists it in
+/// `RestartPreventExitStatus=`.
+const KEY_EXIT: i32 = 3;
 
 /// Notes start at login, maybe a moment before the keyring is ready: try for a minute,
 /// then give up quietly (nothing is read or written without the key). The very first
@@ -185,13 +189,16 @@ pub fn wait_for_key() {
         match crate::crypt::init() {
             Ok(()) => return,
             Err(e @ (crate::crypt::KeyError::Missing | crate::crypt::KeyError::WrongKey)) => {
-                eprintln!(
-                    "nero-notes: {e}; restore it with `nero-notes restore-key <recovery code>`"
-                );
-                std::process::exit(1);
+                elog!("nero-notes: {e}; restore it with `nero-notes restore-key <recovery code>`");
+                std::process::exit(KEY_EXIT);
+            }
+            // asking or trying again cannot help: stop, and keep systemd from restarting
+            Err(e @ (crate::crypt::KeyError::Dismissed | crate::crypt::KeyError::Unopened(..))) => {
+                elog!("nero-notes: {e}");
+                std::process::exit(KEY_EXIT);
             }
             Err(e) if i == 19 => {
-                eprintln!("nero-notes: {e}");
+                elog!("nero-notes: {e}");
                 std::process::exit(1);
             }
             Err(_) => std::thread::sleep(Duration::from_secs(3)),
@@ -220,7 +227,7 @@ pub(crate) fn lock_note(path: &Path, wait: Duration) -> Option<File> {
             // the other's text is lost) is worse than a note that stays shut on a mount
             // without file locks
             Err(TryLockError::Error(e)) => {
-                eprintln!("nero-notes: note lock failed ({e}); the note stays closed");
+                elog!("nero-notes: note lock failed ({e}); the note stays closed");
                 return None;
             }
         }
@@ -278,7 +285,7 @@ pub(crate) fn remove_lock(path: &Path) {
     if let Err(e) = std::fs::remove_file(path)
         && e.kind() != std::io::ErrorKind::NotFound
     {
-        eprintln!("nero-notes: cannot remove {}: {e}", path.display());
+        elog!("nero-notes: cannot remove {}: {e}", path.display());
     }
 }
 
@@ -291,11 +298,11 @@ fn shell_alt_on_note() -> bool {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
-            .inspect_err(|e| eprintln!("nero-notes: no Alt + wheel ({e})"))
+            .inspect_err(|e| elog!("nero-notes: no Alt + wheel ({e})"))
             .ok()?;
         let conn = rt
             .block_on(oo7::zbus::Connection::session())
-            .inspect_err(|e| eprintln!("nero-notes: no Alt + wheel ({e})"))
+            .inspect_err(|e| elog!("nero-notes: no Alt + wheel ({e})"))
             .ok()?;
         Some((rt, conn))
     }) else {
@@ -347,7 +354,7 @@ pub fn open_count() -> usize {
     open_notes() + usize::from(is_open(&crate::board::lock_path()))
 }
 
-fn open_notes() -> usize {
+pub(crate) fn open_notes() -> usize {
     let dir = store::notes_dir();
     store::note_ids_in(&dir)
         .iter()
@@ -460,7 +467,7 @@ impl NoteApp {
             confirm_delete: false,
             gone: false,
             save_err: None,
-            info: None,
+            info: store::take_set_aside().map(|m| (m, Instant::now())),
             close_warned: false,
             opacity,
             opacity_checked: Some((Instant::now(), settings_time)),
@@ -570,7 +577,7 @@ impl NoteApp {
         let o = (store::clamp_note_opacity(self.opacity + step) * 20.0).round() / 20.0;
         self.opacity = o;
         if let Err(e) = store::write_note_opacity(o) {
-            eprintln!("nero-notes: cannot save the opacity: {e}");
+            elog!("nero-notes: cannot save the opacity: {e}");
         }
     }
 
@@ -598,7 +605,7 @@ impl NoteApp {
                 true
             }
             Err(e) => {
-                eprintln!("nero-notes: saving note {} failed: {e}", self.note.id);
+                elog!("nero-notes: saving note {} failed: {e}", self.note.id);
                 self.save_err = Some(format!("Not saved: {e}"));
                 // retry after a pause, not every frame
                 self.dirty_since = Some(Instant::now() + Duration::from_secs(5));
@@ -820,7 +827,7 @@ impl NoteApp {
                         self.note.workspace,
                     )
                 {
-                    eprintln!("nero-notes: window setup failed: {e}");
+                    elog!("nero-notes: window setup failed: {e}");
                 }
                 self.applied_on_top = None;
                 self.on_top_retries = 0;
@@ -874,7 +881,7 @@ impl NoteApp {
         if let Some(win) = self.xid
             && let Err(e) = x11::set_grouped(win, grouped)
         {
-            eprintln!("nero-notes: group mark failed: {e}");
+            elog!("nero-notes: group mark failed: {e}");
         }
     }
 
@@ -888,7 +895,7 @@ impl NoteApp {
         let Some(press) = press else { return };
         match x11::GroupMove::start(win, (press.x.round() as i32, press.y.round() as i32)) {
             Ok(m) => self.group_move = Some(m),
-            Err(e) => eprintln!("nero-notes: group move failed: {e}"),
+            Err(e) => elog!("nero-notes: group move failed: {e}"),
         }
     }
 
@@ -896,7 +903,7 @@ impl NoteApp {
         if let Some(m) = &mut self.group_move
             && let Err(e) = m.follow()
         {
-            eprintln!("nero-notes: group move failed: {e}");
+            elog!("nero-notes: group move failed: {e}");
             self.group_move = None;
         }
     }
@@ -958,12 +965,12 @@ impl eframe::App for NoteApp {
                 self.note.workspace,
             ) {
                 Ok(()) => {}
-                Err(e) => eprintln!("nero-notes: window setup failed: {e}"),
+                Err(e) => elog!("nero-notes: window setup failed: {e}"),
             }
             if self.note.grouped
                 && let Err(e) = x11::set_grouped(win, /* grouped = */ true)
             {
-                eprintln!("nero-notes: group mark failed: {e}");
+                elog!("nero-notes: group mark failed: {e}");
             }
         }
         ctx.send_viewport_cmd(ViewportCommand::Visible(true));

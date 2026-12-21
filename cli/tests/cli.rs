@@ -318,12 +318,30 @@ fn taskbar_setup_and_undo() {
     let db = home.join("dconf-db");
     assert!(fs::read_to_string(&db).unwrap().contains("BOTTOM"));
 
-    // a second setup before an undo keeps the first backup and record
+    // a second setup before an undo keeps the first backup and record, and saves
+    // the settings it overwrites under a name undo does not pick
+    let state = home.join("state/nero");
+    let named = |end: &str| -> Vec<PathBuf> {
+        fs::read_dir(&state)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.to_string_lossy().ends_with(end))
+            .collect()
+    };
+    fs::write(
+        &db,
+        "[/]\npanel-position='BOTTOM'\npanel-element-positions='mine'\n",
+    )
+    .unwrap();
     fs::write(home.join("calls.log"), "").unwrap();
     let o = nero(&home, Some(&bin), &["taskbar", "setup"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(stdout(&o).contains("keeping the settings saved by that first run"));
-    assert!(!calls(&home).iter().any(|l| l.starts_with("dconf dump")));
+    assert!(calls(&home).iter().any(|l| l.starts_with("dconf dump")));
+    let resetup = named("-before-setup.dconf");
+    assert_eq!(resetup.len(), 1, "{:?}", named(""));
+    assert!(fs::read_to_string(&resetup[0]).unwrap().contains("'mine'"));
 
     // a script the user writes after setup is saved by the undo, not lost
     fs::write(
@@ -349,6 +367,15 @@ fn taskbar_setup_and_undo() {
             .unwrap()
             .contains("panel-position='TOP'")
     );
+    // the settings undo replaced are kept, and their file is named
+    let before_undo = named("-before-undo.dconf");
+    assert_eq!(before_undo.len(), 1, "{:?}", named(""));
+    assert!(
+        fs::read_to_string(&before_undo[0])
+            .unwrap()
+            .contains("BOTTOM")
+    );
+    assert!(stdout(&o).contains(&before_undo[0].display().to_string()));
     assert_eq!(
         fs::read_to_string(home.join(".config/argos/sysmon.1s.sh")).unwrap(),
         "#!/bin/bash\necho old\n"
@@ -502,4 +529,78 @@ fn taskbar_undo_puts_back_a_split_that_was_there() {
         out.contains("could not disable dash-to-panel@jderose9.github.com"),
         "{out}"
     );
+}
+
+#[test]
+fn taskbar_undo_keeps_the_scripts_mode_and_link() {
+    // a private script (0700) comes back with its own mode
+    let home = tmp("sysmonmode");
+    let bin = fake_tools(&home, true, true);
+    let script = home.join(".config/argos/sysmon.1s.sh");
+    fs::create_dir_all(script.parent().unwrap()).unwrap();
+    fs::write(&script, "#!/bin/bash\necho old\n").unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(
+        nero(&home, Some(&bin), &["taskbar", "setup"])
+            .status
+            .success()
+    );
+    let o = nero(&home, Some(&bin), &["taskbar", "undo"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(
+        fs::read_to_string(&script).unwrap(),
+        "#!/bin/bash\necho old\n"
+    );
+    assert_eq!(
+        fs::metadata(&script).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+
+    // a link into a dotfiles folder comes back as that link, its file untouched
+    let home = tmp("sysmonlink");
+    let bin = fake_tools(&home, true, true);
+    let real = home.join("dotfiles/sysmon.sh");
+    fs::create_dir_all(real.parent().unwrap()).unwrap();
+    fs::write(&real, "#!/bin/bash\necho dotfile\n").unwrap();
+    let script = home.join(".config/argos/sysmon.1s.sh");
+    fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&real, &script).unwrap();
+    assert!(
+        nero(&home, Some(&bin), &["taskbar", "setup"])
+            .status
+            .success()
+    );
+    assert!(!script.is_symlink());
+    let o = nero(&home, Some(&bin), &["taskbar", "undo"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(fs::read_link(&script).unwrap(), real);
+    assert_eq!(
+        fs::read_to_string(&real).unwrap(),
+        "#!/bin/bash\necho dotfile\n"
+    );
+}
+
+#[test]
+fn sysmon_asks_nvidia_smi_at_most_every_few_seconds() {
+    let home = tmp("nvidia");
+    fs::create_dir_all(home.join("run")).unwrap();
+    let bin = home.join("fakebin");
+    fs::create_dir_all(&bin).unwrap();
+    let smi = bin.join("nvidia-smi");
+    fs::write(
+        &smi,
+        format!(
+            "#!/bin/sh\necho x >> \"{}/smi.log\"\necho '45, 12'\n",
+            home.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&smi, fs::Permissions::from_mode(0o755)).unwrap();
+    for _ in 0..3 {
+        let o = nero(&home, Some(&bin), &["sysmon"]);
+        assert!(o.status.success());
+        assert!(stdout(&o).contains("45"), "{}", stdout(&o));
+    }
+    let asked = fs::read_to_string(home.join("smi.log")).unwrap();
+    assert_eq!(asked.lines().count(), 1, "{asked}");
 }

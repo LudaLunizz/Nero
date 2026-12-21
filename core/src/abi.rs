@@ -238,7 +238,12 @@ fn dispatch(f: &str, a: &[Value]) -> Res {
             arg(a, 3, "manual")?,
         )),
         "lyRestoreEnd" => ok(lm::end(arg(a, 0, "model")?, opt(a, 1, "run", None)?)),
-        "lyClaim" => ok(lm::claim(arg(a, 0, "model")?, &arg(a, 1, "window")?)),
+        "lyClaim" => ok(lm::claim(
+            arg(a, 0, "model")?,
+            &arg(a, 1, "window")?,
+            // every window now (optional): see lm::claim
+            opt::<Option<Vec<lm::ClaimWin>>>(a, 2, "windows", None)?.as_deref(),
+        )),
         "lyPlace" => ok(lm::place(
             &arg(a, 0, "model")?,
             &arg(a, 1, "facts")?,

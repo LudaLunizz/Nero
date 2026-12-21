@@ -143,19 +143,14 @@ fn canonical(windows: &[Entry]) -> String {
     serde_json::to_string(windows).expect("plain structs")
 }
 
-/// The list without titles: what a shrink must keep for two saves in a row.
-/// Titles change all the time (terminals, browser tabs), so with them in, a
-/// closed window would never be saved while any title kept moving.
+/// What a shrink must keep for two saves in a row: the sorted app ids only.
+/// Titles, places and stacking change all the time, so with them in, a closed
+/// window would never be saved while the user kept working.
 fn shrink_key(windows: &[Entry]) -> String {
-    let plain: Vec<Entry> = windows
-        .iter()
-        .cloned()
-        .map(|mut e| {
-            e.title.clear();
-            e
-        })
-        .collect();
-    canonical(&plain)
+    let mut apps: Vec<&str> = windows.iter().map(|e| e.app.as_str()).collect();
+    // UTF-16 order, as the KDE copy's sort()
+    apps.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+    serde_json::to_string(&apps).expect("plain strings")
 }
 
 /// What JS needs after reading the file at enable.
@@ -477,8 +472,10 @@ pub struct ClaimOut {
 }
 
 /// Does this window take one of the saved places? The best-matching saved
-/// window of its app that is still free.
-pub fn claim(mut model: Model, w: &ClaimWin) -> ClaimOut {
+/// window of its app that is still free. `others` = every window now
+/// (optional): places of windows that closed (a splash) are free again, and a
+/// place whose title another window of the app has exactly is kept for it.
+pub fn claim(mut model: Model, w: &ClaimWin, others: Option<&[ClaimWin]>) -> ClaimOut {
     let none = |model| ClaimOut { model, run: None };
     if !w.live || model.claimed.contains(&w.id) {
         return none(model);
@@ -489,6 +486,35 @@ pub fn claim(mut model: Model, w: &ClaimWin) -> ClaimOut {
     let Some(r) = model.restore.as_mut() else {
         return none(model);
     };
+    // a model from JS with a short `used` list must not trap
+    if r.used.len() < r.saved.len() {
+        r.used.resize(r.saved.len(), false);
+    }
+    if let Some(others) = others {
+        let used = &mut r.used;
+        r.placed.retain(|&(id, i)| {
+            let open = others.iter().any(|o| o.id == id);
+            if !open && i < used.len() {
+                used[i] = false;
+            }
+            open
+        });
+    }
+    let mut taken = r.used.clone();
+    for o in others.unwrap_or_default() {
+        if o.id == w.id
+            || o.snap.title == w.snap.title
+            || model.claimed.contains(&o.id)
+            || app_of(&o.snap) != Some(app)
+        {
+            continue;
+        }
+        let exact = (0..r.saved.len())
+            .find(|&j| !taken[j] && r.saved[j].app == app && r.saved[j].title == o.snap.title);
+        if let Some(j) = exact {
+            taken[j] = true;
+        }
+    }
     let saved: Vec<Saved> = r
         .saved
         .iter()
@@ -497,13 +523,9 @@ pub fn claim(mut model: Model, w: &ClaimWin) -> ClaimOut {
             title: e.title.clone(),
         })
         .collect();
-    let Some(i) = layout::match_window(&saved, &r.used, app, &w.snap.title) else {
+    let Some(i) = layout::match_window(&saved, &taken, app, &w.snap.title) else {
         return none(model);
     };
-    // a model from JS with a short `used` list must not trap
-    if r.used.len() < r.saved.len() {
-        r.used.resize(r.saved.len(), false);
-    }
     r.used[i] = true;
     r.placed.push((w.id, i));
     let run = r.run;
@@ -632,8 +654,10 @@ pub fn place(model: &Model, facts: &PlaceFacts, run: Option<u64>) -> Vec<Action>
         }
         if let Some(spot) = &e.spot {
             let rect = layout::from_spot(spot, &facts.monitors[m].work_area);
-            // after a monitor move the frame is not known here: always set it then
-            if !any_max && !fullscreen && (moved || rect != w.frame) {
+            // after a monitor move the frame is not known here: always set it then.
+            // Not for one saved maximized: the saved frame is the maximized one and
+            // would become its normal size.
+            if !any_max && !fullscreen && !e.maximized && (moved || rect != w.frame) {
                 out.push(Action::MoveResize { rect });
             }
         }
@@ -646,6 +670,8 @@ pub fn place(model: &Model, facts: &PlaceFacts, run: Option<u64>) -> Vec<Action>
     }
     if e.minimized && !w.minimized {
         out.push(Action::Minimize);
+    } else if !e.minimized && w.minimized {
+        out.push(Action::Unminimize);
     }
     out
 }
@@ -727,6 +753,9 @@ fn yes() -> bool {
     true
 }
 
+/// Programs that start another program, so their name says nothing about the app.
+const WRAPPERS: [&str; 6] = ["flatpak", "env", "sh", "bash", "python3", "snap"];
+
 fn basename(p: &str) -> &str {
     p.rsplit('/').next().unwrap_or(p)
 }
@@ -763,10 +792,21 @@ pub fn launch_plan(
         return LaunchPlan::default();
     }
     let mut names: HashSet<&str> = HashSet::new();
-    for a in autostart.iter().filter(|a| !a.hidden && a.enabled) {
+    // the user's folder comes first: its entry of a name hides the system one
+    let mut seen: HashSet<&str> = HashSet::new();
+    for a in autostart.iter().filter(|a| seen.insert(&a.name)) {
+        if a.hidden || !a.enabled {
+            continue;
+        }
         names.insert(&a.name);
-        if let Some(x) = a.exec.as_deref().filter(|x| !x.is_empty()) {
-            names.insert(basename(x));
+        // a wrapper (`flatpak run x`) names no app: match those by file name only
+        if let Some(x) = a
+            .exec
+            .as_deref()
+            .map(basename)
+            .filter(|x| !x.is_empty() && !WRAPPERS.contains(x))
+        {
+            names.insert(x);
         }
     }
     let mut plan = LaunchPlan::default();
@@ -988,24 +1028,25 @@ mod tests {
             &SnapOpts::default(),
         );
         let m = restoring(&entries);
-        let c = claim(m, &claim_win(7, "b.desktop", "GitHub - Brave"));
+        let c = claim(m, &claim_win(7, "b.desktop", "GitHub - Brave"), None);
         assert_eq!(c.run, Some(1));
         assert_eq!(c.model.restore.as_ref().unwrap().placed, vec![(7, 1)]);
         // claimed already: not again
         let again = claim(
             c.model.clone(),
             &claim_win(7, "b.desktop", "GitHub - Brave"),
+            None,
         );
         assert_eq!(again.run, None);
         // the next one gets the other place
-        let c2 = claim(c.model, &claim_win(8, "b.desktop", "New Tab"));
+        let c2 = claim(c.model, &claim_win(8, "b.desktop", "New Tab"), None);
         assert_eq!(
             c2.model.restore.as_ref().unwrap().placed,
             vec![(7, 1), (8, 0)]
         );
         // nothing left
         assert_eq!(
-            claim(c2.model.clone(), &claim_win(9, "b.desktop", "x")).run,
+            claim(c2.model.clone(), &claim_win(9, "b.desktop", "x"), None).run,
             None
         );
         // a short `used` list from JS does not trap
@@ -1014,7 +1055,11 @@ mod tests {
         short.claimed.clear();
         // and it still lists the apps of every saved window as missing
         assert_eq!(missing_apps(&short), vec!["b.desktop".to_string()]);
-        assert!(claim(short, &claim_win(10, "b.desktop", "x")).run.is_some());
+        assert!(
+            claim(short, &claim_win(10, "b.desktop", "x"), None)
+                .run
+                .is_some()
+        );
         // closed windows leave `claimed` at the next save
         let kept = forget_gone(c2.model.clone(), Some(&[8]));
         assert_eq!(kept.claimed.iter().copied().collect::<Vec<_>>(), [8]);
@@ -1026,7 +1071,7 @@ mod tests {
         let again = restore_start(c2.model, Some(&file(&entries)), &[], true);
         assert_eq!(again.run, Some(2));
         assert_eq!(
-            claim(again.model, &claim_win(7, "b.desktop", "x")).run,
+            claim(again.model, &claim_win(7, "b.desktop", "x"), None).run,
             Some(2)
         );
     }
@@ -1096,7 +1141,7 @@ mod tests {
             },
             live: true,
         };
-        claim(m, &w).model
+        claim(m, &w, None).model
     }
 
     #[test]
@@ -1192,7 +1237,7 @@ mod tests {
         let mut m = restoring(&entries);
         // windows open in the order 3, 1, 2
         for (id, t) in [(30, "3"), (10, "1"), (20, "2")] {
-            m = claim(m, &claim_win(id, "a.desktop", t)).model;
+            m = claim(m, &claim_win(id, "a.desktop", t), None).model;
         }
         let sw = |id, monitor| StackWin {
             id,
@@ -1219,7 +1264,7 @@ mod tests {
             &SnapOpts::default(),
         );
         let r = restore_start(Model::default(), Some(&file(&entries)), &[], false);
-        let m = claim(r.model, &claim_win(1, "d.desktop", "")).model;
+        let m = claim(r.model, &claim_win(1, "d.desktop", ""), None).model;
         assert_eq!(missing_apps(&m), ["a.desktop", "b.desktop", "c.desktop"]);
         let app = |id: &str, stopped, exe: Option<&str>| AppInfo {
             id: id.into(),
@@ -1254,11 +1299,159 @@ mod tests {
     }
 
     #[test]
+    fn a_shrink_is_written_although_a_window_moved_or_restacked() {
+        let opts = SnapOpts::default();
+        let three = [
+            snap("a.desktop", "A", 0),
+            snap("b.desktop", "B", 0),
+            snap("c.desktop", "C", 0),
+        ];
+        let m = save(Model::default(), &three, &opts, false, "t1").model;
+        let o1 = save(m.clone(), &three[..2], &opts, false, "t2");
+        assert_eq!(o1.write, None);
+        let mut moved = [three[0].clone(), three[1].clone()];
+        moved[0].frame.x += 50.0;
+        assert!(
+            save(o1.model.clone(), &moved, &opts, false, "t3")
+                .write
+                .is_some()
+        );
+        let restacked = [three[1].clone(), three[0].clone()];
+        assert!(
+            save(o1.model, &restacked, &opts, false, "t4")
+                .write
+                .is_some()
+        );
+        // another app closed than the first time: a first sighting again
+        let o1 = save(m, &three[..2], &opts, false, "t5");
+        assert_eq!(save(o1.model, &three[1..], &opts, false, "t6").write, None);
+    }
+
+    #[test]
+    fn a_closed_window_frees_its_place() {
+        let entries = snapshot(&[snap("s.desktop", "Main", 0)], &SnapOpts::default());
+        let splash = claim_win(1, "s.desktop", "Loading");
+        let main = claim_win(2, "s.desktop", "Main");
+        let m = claim(
+            restoring(&entries),
+            &splash,
+            Some(std::slice::from_ref(&splash)),
+        )
+        .model;
+        // the splash is open still: no place for the main window
+        let both = [splash.clone(), main.clone()];
+        assert_eq!(claim(m.clone(), &main, Some(&both)).run, None);
+        // the splash closed: the main window takes the place
+        let c = claim(m.clone(), &main, Some(std::slice::from_ref(&main)));
+        assert_eq!(c.run, Some(1));
+        assert_eq!(c.model.restore.unwrap().placed, vec![(2, 0)]);
+        // without the list (an older caller): as before
+        assert_eq!(claim(m, &main, None).run, None);
+    }
+
+    #[test]
+    fn an_exact_title_keeps_its_place_for_its_window() {
+        let entries = snapshot(
+            &[snap("t.desktop", "notes", 0), snap("t.desktop", "build", 1)],
+            &SnapOpts::default(),
+        );
+        // "build log" is nearer "build" by its words, but "build" is open as well
+        let first = claim_win(1, "t.desktop", "build log");
+        let exact = claim_win(2, "t.desktop", "build");
+        let all = [first.clone(), exact.clone()];
+        let m = claim(restoring(&entries), &first, Some(&all)).model;
+        let m = claim(m, &exact, Some(&all)).model;
+        assert_eq!(m.restore.unwrap().placed, vec![(1, 0), (2, 1)]);
+        // two saved "build" and one open: the other window still gets the second
+        let entries = snapshot(
+            &[snap("t.desktop", "build", 0), snap("t.desktop", "build", 1)],
+            &SnapOpts::default(),
+        );
+        let c = claim(restoring(&entries), &first, Some(&all));
+        assert_eq!(c.run, Some(1));
+    }
+
+    #[test]
+    fn place_saved_maximized_keeps_the_normal_size() {
+        let mut e = snapshot(&[snap("a.desktop", "A", 0)], &SnapOpts::default()).remove(0);
+        e.maximized = true;
+        let facts = PlaceFacts {
+            window: place_win(1, 0),
+            n_workspaces: 5,
+            monitors: monitors(),
+        };
+        assert_eq!(
+            place(&claimed(e.clone()), &facts, None),
+            vec![Action::Maximize]
+        );
+        let mut other = facts.clone();
+        other.window.monitor = 1;
+        assert_eq!(
+            place(&claimed(e), &other, None),
+            vec![Action::ToMonitor { monitor: 0 }, Action::Maximize]
+        );
+    }
+
+    #[test]
+    fn place_unminimizes_a_window_saved_visible() {
+        let e = snapshot(&[snap("a.desktop", "A", 0)], &SnapOpts::default()).remove(0);
+        let mut facts = PlaceFacts {
+            window: place_win(1, 0),
+            n_workspaces: 5,
+            monitors: monitors(),
+        };
+        facts.window.minimized = true;
+        let a = place(&claimed(e), &facts, None);
+        assert_eq!(a.last(), Some(&Action::Unminimize));
+    }
+
+    #[test]
+    fn autostart_wrappers_and_user_overrides() {
+        let entries = snapshot(
+            &[snap("org.a.desktop", "", 0), snap("org.b.desktop", "", 0)],
+            &SnapOpts::default(),
+        );
+        let m = restoring(&entries);
+        let app = |id: &str| AppInfo {
+            id: id.into(),
+            stopped: true,
+            executable: Some("flatpak".into()),
+        };
+        let apps = [app("org.a.desktop"), app("org.b.desktop")];
+        let entry = |name: &str, enabled, exec: &str| AutostartEntry {
+            name: name.into(),
+            hidden: false,
+            enabled,
+            exec: Some(exec.into()),
+        };
+        // a Flatpak app that autostarts does not make every Flatpak app autostarted
+        let auto = [entry("org.a.desktop", true, "/usr/bin/flatpak")];
+        let plan = launch_plan(&m, 1, &apps, &auto);
+        assert_eq!(
+            (plan.start, plan.autostart),
+            (
+                vec!["org.b.desktop".to_string()],
+                vec!["org.a.desktop".to_string()]
+            )
+        );
+        // the user's copy turns the system one off (user folder first)
+        let auto = [
+            entry("org.a.desktop", false, "flatpak"),
+            entry("org.a.desktop", true, "flatpak"),
+        ];
+        assert_eq!(
+            launch_plan(&m, 1, &apps, &auto).autostart,
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
     fn model_survives_json() {
         let entries = snapshot(&[snap("a.desktop", "A", 0)], &SnapOpts::default());
         let m = claim(
             restoring(&entries),
             &claim_win(4294967297, "a.desktop", "A"),
+            None,
         )
         .model;
         let t = serde_json::to_string(&m).unwrap();

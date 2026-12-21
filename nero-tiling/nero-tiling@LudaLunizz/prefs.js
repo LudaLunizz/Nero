@@ -6,6 +6,7 @@
 // the apps saved with "Always open on this screen", and a page that lists
 // every mouse and keyboard action.
 import Adw from 'gi://Adw';
+import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
@@ -63,7 +64,7 @@ function shortcutRow(title, settings, key, parent) {
     button.connect('clicked', () => {
         const dialog = new Adw.AlertDialog({
             heading: title,
-            body: 'Press the new shortcut.\nEsc cancels, Backspace turns it off.',
+            body: 'Press the new shortcut, with Super, Ctrl or Alt (F-keys also alone).\nEsc cancels, Backspace turns it off.',
         });
         dialog.add_response('cancel', 'Cancel');
         const keys = new Gtk.EventControllerKey();
@@ -75,8 +76,10 @@ function shortcutRow(title, settings, key, parent) {
                 settings.set_strv(key, []);
                 return dialog.close(), true;
             }
-            const lower = Gtk.accelerator_valid(keyval, mods) || keyval >= 0xffbe && keyval <= 0xffc9; // F1-F12 alone
-            if (!lower)
+            // a global shortcut needs a modifier besides Shift, or it takes a typing key from every app
+            const ok = keyval >= 0xffbe && keyval <= 0xffc9 || // F1-F12 alone
+                (mods & ~Gdk.ModifierType.SHIFT_MASK) !== 0 && Gtk.accelerator_valid(keyval, mods);
+            if (!ok)
                 return true; // only modifiers so far, or a key that cannot be a shortcut
             settings.set_strv(key, [Gtk.accelerator_name(keyval, mods)]);
             dialog.close();

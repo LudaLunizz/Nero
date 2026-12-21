@@ -1,5 +1,5 @@
 // gjs -m tests/test-loader-version.mjs : nero.js refuses a wasm of another build.
-// Needs core/build.sh to have run (apply.sh does it): the wasm is taken from an extension directory.
+// Needs core/build.sh to have run: the wasm is taken from an extension directory.
 import GLib from "gi://GLib";
 import Gio from "gi://Gio";
 

@@ -141,7 +141,10 @@ function doStep(w, a) {
       if (o) env.workspace.sendClientToScreen(w, o);
       break;
     }
-    case "moveResize": k.setFrame(w, a.rect); break;
+    case "moveResize":
+      if (w.tile) w.tile.unmanage(w); // else KWin keeps fitting it to its tile
+      k.setFrame(w, a.rect);
+      break;
     case "maximize": w.setMaximize(true, true); break;
     case "above": w.keepAbove = true; break;
     case "minimize": w.minimized = true; break;
@@ -158,8 +161,9 @@ function startSaveTimer() {
 }
 
 // force: write now, also during a restore and also when windows were closed.
-function save(force) {
-  if (!model) return;
+// done(why) when written or not needed (why null), or failed.
+function save(force, done = () => {}) {
+  if (!model) return done("no layout yet: nero-session has not answered the script's Hello");
   let out;
   try {
     const wins = stacking();
@@ -167,18 +171,19 @@ function save(force) {
       force, new Date().toISOString(), wins.map(idOf));
   } catch (e) {
     log(`layout snapshot failed: ${e.message}`);
-    return;
+    return done(`layout snapshot failed: ${e.message}`);
   }
   // The write is a D-Bus call and claims may change the model meanwhile, so the new
   // model counts at once; a failed write puts the old one back (the next save tries
   // again, as on GNOME) unless the model changed since.
   const before = model;
   model = out.model;
-  if (out.write === null) return;
+  if (out.write === null) return done(null);
   const mine = model;
-  session("Save", [out.write], null, () => {
+  session("Save", [out.write], () => done(null), () => {
     log("saving the layout failed");
     if (model === mine) model = before;
+    done("saving the layout failed");
   });
 }
 
@@ -210,7 +215,7 @@ function claim(w) {
   if (!model) return;
   let out;
   try {
-    out = call("lyClaim", model, Object.assign({ id: idOf(w) }, snapWin(w), { live: live(w) }));
+    out = call("lyClaim", model, Object.assign({ id: idOf(w) }, snapWin(w), { live: live(w) }), stacking().map((x) => Object.assign({ id: idOf(x) }, snapWin(x), { live: live(x) })));
   } catch (e) {
     log(`layout match failed: ${e.message}`);
     return;
@@ -348,24 +353,38 @@ const API = {
       default: throw new Error(`${what}: window standby is not part of Nero on KDE`);
     }
   },
-  saveNow() {
-    save(true);
+};
+
+// Calls that answer once nero-session has written or read the file: done(why or null).
+const API_LATER = {
+  saveNow(a, done) {
+    save(true, done);
   },
-  restoreNow() {
-    session("Load", [], (text) => startRestore(JSON.parse(text).file, true));
+  restoreNow(a, done) {
+    session("Load", [], (text) => {
+      try {
+        startRestore(JSON.parse(text).file, true);
+        done(null);
+      } catch (e) {
+        done(e);
+      }
+    }, () => done("nero-session could not read the saved layout"));
   },
 };
 
+const own = (o, key) => Object.prototype.hasOwnProperty.call(o, key);
+
 function answer(c) {
-  let reply;
+  const reply = (err, ok) => session("Reply", [JSON.stringify(err
+    ? { id: c.id, err: String(err.message || err) }
+    : { id: c.id, ok: ok === undefined ? "" : ok })]);
   try {
-    if (!Object.prototype.hasOwnProperty.call(API, c.method)) throw new Error(`unknown call ${c.method}`);
-    const ok = API[c.method](c.args);
-    reply = { id: c.id, ok: ok === undefined ? "" : ok };
+    if (own(API_LATER, c.method)) API_LATER[c.method](c.args, reply);
+    else if (own(API, c.method)) reply(null, API[c.method](c.args));
+    else throw new Error(`unknown call ${c.method}`);
   } catch (e) {
-    reply = { id: c.id, err: String((e && e.message) || e) };
+    reply(e);
   }
-  session("Reply", [JSON.stringify(reply)]);
 }
 
 // Wait for the next API call (nero-session answers {} after 20 s without one).

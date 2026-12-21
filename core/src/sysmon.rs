@@ -336,8 +336,11 @@ fn fmt_rate(x: f64) -> String {
 
 /// Download and upload in MB/s from two readings, `dt_ns` apart.
 pub fn net_rates(dt_ns: i64, drx: i64, dtx: i64) -> (String, String) {
-    let dt = if dt_ns <= 0 { 1 } else { dt_ns } as f64;
-    let mb = |d: i64| d as f64 * 1e9 / dt / 1_048_576.0;
+    // the clock stepped back: no time to divide by
+    if dt_ns <= 0 {
+        return ("0.0".into(), "0.0".into());
+    }
+    let mb = |d: i64| d as f64 * 1e9 / dt_ns as f64 / 1_048_576.0;
     (fmt_rate(mb(drx)), fmt_rate(mb(dtx)))
 }
 
@@ -724,8 +727,9 @@ mod tests {
             net_rates(1_000_000_000, -5000, 10),
             ("0.0".into(), "0.0".into())
         );
-        // no time passed: one nanosecond, a big number, no panic
+        // no time passed, or the clock stepped back: idle, not an absurd speed
         assert_eq!(net_rates(0, 1, 0).1, "0.0");
+        assert_eq!(net_rates(-1, mb, mb), ("0.0".into(), "0.0".into()));
         assert_eq!(net_rates(2_000_000_000, mb * 8, 0).0, "4.0");
     }
 
@@ -816,8 +820,7 @@ mod tests {
              <span color='#4a9bff'>  -</span></tt> | useMarkup=true"
         ), "{first}");
         assert!(
-            first.contains("<span color='#5fb85f'> 42</span>")
-                || first.contains("<span color='#5fb85f'>"),
+            first.contains("<span color='#5fb85f'> 42</span>"),
             "{first}"
         );
     }
