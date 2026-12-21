@@ -85,7 +85,7 @@ do
     send({ { usage = SLOT, value = 0 }, { usage = Y, value = 100 }, { usage = SLOT, value = 1 }, { usage = Y, value = 100 } }) -- sent 50
     send({ { usage = SLOT, value = 0 }, { usage = TID, value = -1 }, { usage = SLOT, value = 1 }, { usage = TID, value = -1 } })
     local out = send({ { usage = SLOT, value = 0 }, { usage = TID, value = 3 } })
-    check(val(out, Y) == 100 and val(out, X) == nil, "same-spot touch sends the real Y only: " .. tostring(val(out, Y)) .. "," .. tostring(val(out, X)))
+    check(val(out, Y) == 100 and val(out, X) == nil, "same-spot touch sends the real Y only: " .. tostring((val(out, Y))) .. "," .. tostring((val(out, X))))
     out = send({ { usage = SLOT, value = 0 }, { usage = Y, value = 110 } })
     check(val(out, Y) == 110, "then 1:1 from the real spot: " .. tostring(val(out, Y)))
 end
