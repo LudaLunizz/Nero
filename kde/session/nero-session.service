@@ -1,0 +1,12 @@
+[Unit]
+Description=Nero session helper for KDE Plasma (window API, saved layout)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+# started by D-Bus activation: the KWin script's first call
+Type=dbus
+BusName=io.github.LudaLunizz.Nero
+ExecStart=%h/.local/bin/nero-session
+Restart=on-failure
+RestartSec=2

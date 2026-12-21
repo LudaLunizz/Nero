@@ -22,10 +22,23 @@ Item {
         c.call();
     }
 
+    // A timer; the function it gives back stops it.
+    function timer(ms, repeat, fn) {
+        const t = Qt.createQmlObject("import QtQuick; Timer {}", root);
+        let done = false;
+        const end = () => { if (!done) { done = true; t.stop(); t.destroy(); } };
+        t.interval = ms;
+        t.repeat = repeat;
+        t.triggered.connect(() => { if (!repeat) end(); fn(); });
+        t.start();
+        return end;
+    }
+
     Component.onCompleted: Nero.start({
         workspace: Workspace,
         config: (key, fallback) => KWin.readConfig(key, fallback),
         dbus: dbus,
+        timer: timer,
         log: (msg) => console.warn(msg), // print() does not reach the journal
         qrect: (x, y, width, height) => Qt.rect(x, y, width, height),
         preview: {

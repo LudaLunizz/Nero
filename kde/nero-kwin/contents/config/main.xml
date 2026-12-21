@@ -26,5 +26,35 @@
       <min>0</min>
       <max>1000</max>
     </entry>
+    <entry name="RememberLayout" type="Bool">
+      <label>Remember where every app window is and put the windows back after the next login</label>
+      <default>true</default>
+    </entry>
+    <entry name="SkipApps" type="String">
+      <label>Apps to leave alone, as desktop file ids separated by commas (org.kde.dolphin.desktop)</label>
+      <default></default>
+    </entry>
+    <entry name="LaunchApps" type="Bool">
+      <label>Start saved apps that did not open a window by themselves</label>
+      <default>true</default>
+    </entry>
+    <entry name="LaunchDelay" type="Int">
+      <label>Seconds after login before starting missing apps</label>
+      <default>15</default>
+      <min>0</min>
+      <max>600</max>
+    </entry>
+    <entry name="RestoreSeconds" type="Int">
+      <label>Seconds after login during which new windows are put back</label>
+      <default>120</default>
+      <min>10</min>
+      <max>1800</max>
+    </entry>
+    <entry name="SaveInterval" type="Int">
+      <label>Seconds between saves of the window layout</label>
+      <default>60</default>
+      <min>10</min>
+      <max>3600</max>
+    </entry>
   </group>
 </kcfg>

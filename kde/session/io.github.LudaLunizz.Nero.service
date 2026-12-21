@@ -1,0 +1,5 @@
+[D-BUS Service]
+Name=io.github.LudaLunizz.Nero
+# systemd starts it (nero-session.service); dbus-daemon without systemd cannot
+Exec=/bin/false
+SystemdService=nero-session.service
