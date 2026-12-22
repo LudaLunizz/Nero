@@ -97,58 +97,15 @@ pub fn run(args: &[String]) -> i32 {
             panel(&dir);
             0
         }
-        Some("refresh") => {
-            refresh(&dir);
-            0
-        }
-        // the background fetch started by the panel
-        Some("fetch") => {
-            fetch_into(&dir.join("claude"));
-            // lint-allow(drop-call-result): a lock folder already gone is fine, the stale check clears the rest
-            let _ = fs::remove_dir(dir.join("claude.lock"));
-            0
-        }
         Some(other) => {
-            eprintln!("nero sysmon: unknown argument {other} (use none or refresh)");
+            eprintln!("nero sysmon: unknown argument {other} (it takes none)");
             2
         }
     }
 }
 
-/// "Refresh usage" in the dropdown: fetch now, unless the last fetch was under
-/// 30 s ago (keeps clicks clear of the rate limit).
-fn refresh(dir: &Path) {
-    let usage = dir.join("claude");
-    let lock = dir.join("claude.lock");
-    let (now_s, _) = now();
-    if age_of(&usage, now_s) >= sm::USAGE_MIN_AGE_S && fs::create_dir(&lock).is_ok() {
-        fetch_into(&usage);
-        // lint-allow(drop-call-result): a lock folder already gone is fine, the stale check clears the rest
-        let _ = fs::remove_dir(&lock);
-    }
-}
-
 fn panel(dir: &Path) {
     let (now_s, now_ns) = now();
-    let usage_path = dir.join("claude");
-    let lock = dir.join("claude.lock");
-
-    // Claude usage: fetched in the background every 5 minutes
-    if age_of(&usage_path, now_s) >= sm::USAGE_MAX_AGE_S
-        && fs::create_dir(&lock).is_ok()
-        && !spawn_fetch()
-    {
-        // lint-allow(drop-call-result): a lock folder already gone is fine, the stale check clears the rest
-        let _ = fs::remove_dir(&lock);
-    }
-    // clear a stale lock (e.g. after a crash)
-    if lock.is_dir() && age_of(&lock, now_s) > sm::LOCK_STALE_S {
-        // lint-allow(drop-call-result): a lock folder already gone is fine, the stale check clears the rest
-        let _ = fs::remove_dir(&lock);
-    }
-    let usage = read(&usage_path)
-        .map(|t| sm::parse_usage(&t))
-        .unwrap_or_default();
 
     // network (MB/s, all real interfaces)
     let (rx, tx) = read("/proc/net/dev").map_or((0, 0), |t| sm::parse_net_dev(&t));
@@ -173,11 +130,7 @@ fn panel(dir: &Path) {
     }
 
     let (gpu_temp, gpu_use) = gpu(dir, now_s);
-    let exe = std::env::current_exe()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| "nero".into());
     let snapshot = sm::Snapshot {
-        usage,
         down,
         up,
         ram_pct: ram,
@@ -185,8 +138,6 @@ fn panel(dir: &Path) {
         cpu_use,
         gpu_temp,
         gpu_use,
-        refresh_cmd: sm::argos_bash(&exe),
-        now: now_s,
     };
     // lint-allow(drop-call-result): a closed pipe leaves nobody to tell
     let _ = std::io::stdout().write_all(sm::render(&snapshot).as_bytes());
@@ -284,111 +235,6 @@ fn gpu(dir: &Path, now_s: i64) -> (String, String) {
         }
     }
     dash()
-}
-
-/// Start the fetch as its own session, so it outlives this call.
-fn spawn_fetch() -> bool {
-    let Ok(exe) = std::env::current_exe() else {
-        return false;
-    };
-    Command::new("setsid")
-        .arg(exe)
-        .args(["sysmon", "fetch"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .is_ok()
-}
-
-// ---- the usage fetch ----------------------------------------------------------------
-
-enum Fail {
-    /// No Claude Code login on this machine.
-    NoLogin,
-    /// A named error; shown in the dropdown, the last numbers are kept.
-    Err(String),
-}
-
-fn fetch_into(out: &Path) {
-    let prev = read(out).map_or("- - - - -".to_string(), |t| sm::previous_numbers(&t));
-    let line = match fetch() {
-        Ok(l) => l,
-        Err(Fail::NoLogin) => "nologin - - - - -".to_string(),
-        Err(Fail::Err(name)) => format!("err:{name} {prev}"),
-    };
-    write_atomic(out, &format!("{line}\n"));
-}
-
-fn fetch() -> Result<String, Fail> {
-    let err = |n: &str| Fail::Err(n.to_string());
-    let text = match fs::read_to_string(home().join(".claude/.credentials.json")) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Fail::NoLogin),
-        Err(_) => return Err(err("ReadError")),
-    };
-    let cred: serde_json::Value =
-        serde_json::from_str(&text).map_err(|_| err("JSONDecodeError"))?;
-    let token = cred["claudeAiOauth"]["accessToken"]
-        .as_str()
-        .ok_or_else(|| err("KeyError"))?;
-    // the token goes into a curl config on stdin (never on the command line, where `ps`
-    // shows it): only characters that cannot break out of the quoted value
-    if token.is_empty()
-        || !token
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._~+/=-".contains(&b))
-    {
-        return Err(err("BadToken"));
-    }
-    let config = format!(
-        "url = \"https://api.anthropic.com/api/oauth/usage\"\n\
-         header = \"Authorization: Bearer {token}\"\n\
-         header = \"anthropic-beta: oauth-2025-04-20\"\n\
-         header = \"User-Agent: argos-sysmon\"\n"
-    );
-    let mut child = Command::new("curl")
-        .args([
-            // first: no ~/.curlrc (a --verbose or --trace there would write the token out)
-            "-q",
-            "--silent",
-            "--show-error",
-            "--proto",
-            "=https",
-            "--connect-timeout",
-            "10",
-            "--max-time",
-            "15",
-        ])
-        .args(["--write-out", "\n%{http_code}", "--config", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| err("NoCurl"))?;
-    child
-        .stdin
-        .take()
-        .ok_or_else(|| err("NoCurl"))?
-        .write_all(config.as_bytes())
-        .map_err(|_| err("NoCurl"))?;
-    let out = child.wait_with_output().map_err(|_| err("NoCurl"))?;
-    if !out.status.success() {
-        // curl's exit code 28 is a timeout
-        return Err(err(if out.status.code() == Some(28) {
-            "TimeoutError"
-        } else {
-            "URLError"
-        }));
-    }
-    let all = String::from_utf8_lossy(&out.stdout);
-    let (body, code) = all.rsplit_once('\n').unwrap_or(("", &all));
-    // lint-allow(result-to-default): an unreadable status code is reported as HTTP0 just below
-    let code: u32 = code.trim().parse().unwrap_or(0);
-    if !(200..300).contains(&code) {
-        return Err(Fail::Err(format!("HTTP{code}")));
-    }
-    sm::usage_from_response(body, now().0).map_err(Fail::Err)
 }
 
 #[cfg(test)]

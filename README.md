@@ -182,10 +182,9 @@ Your monitors are independent. They should act like it.
 </p>
 
 A proper taskbar: Dash to Panel at the bottom of every monitor, one icon per app
-with window previews, and a built-in system monitor showing CPU, GPU, RAM, network,
-and your Claude Code usage — all updating every second from a Rust binary.
-For the usage it reads your Claude Code login token (`~/.claude/.credentials.json`)
-and sends it only to `api.anthropic.com`, every 5 minutes and when you click refresh.
+with window previews, and a built-in system monitor showing CPU, GPU, RAM and
+network — all updating every second from a Rust binary. Nero does not read your
+Claude login or fetch your Claude usage.
 
 The Argos buttons can live on a different monitor than your main panel if you want
 your status info out of the way. Changed your mind? `nero taskbar undo` puts back

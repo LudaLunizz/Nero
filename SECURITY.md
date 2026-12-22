@@ -21,7 +21,7 @@ Only the latest release (or the latest `main`, while there is no release) gets s
 ## What is in scope
 
 - The GNOME extensions run inside GNOME Shell with its full rights over every window, so a bug can affect the whole session. The `nero` command, `nero-mcp`, Nero Notes and the KDE parts (the KWin script and `nero-session`) run outside the shell, as your user.
-- `nero sysmon` (the taskbar's system monitor) reads the Claude Code login token in `~/.claude/.credentials.json` and sends it to `api.anthropic.com` to show your usage. Nero Notes reads its key from your keyring. Nothing else reads credentials or talks to the network.
+- Nero Notes reads its key from your keyring. Nothing else reads credentials or talks to the network; `nero sysmon` does not read the Claude Code login.
 
 ## What is not a vulnerability by itself
 
