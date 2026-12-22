@@ -1,6 +1,6 @@
 [package]
 name = "nero-session"
-version = "0.2.41"
+version = "0.2.42"
 edition = "2024"
 license = "MIT"
 description = "Nero's helper on KDE Plasma: the window API on D-Bus, the saved layout, app starts"

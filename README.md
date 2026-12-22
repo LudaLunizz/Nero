@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0241"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0242"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -35,18 +35,16 @@ inside the shell with zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.41
+## What's new in 0.2.42
 
-**Drawing on the notes board, and columns of their own** (#214, PR #215).
+**Windows no longer stay see-through** (#218, PR #219).
 
-- *✏ Draw* opens a panel at the left of the board: rounded boxes, pills,
-  boxes, outlines and ellipses with text in them, twelve colours plus any
-  colour, every font installed on your system and a text size. *Finish* puts
-  the drawing into the PDF as one picture.
-- A column you add starts empty on a topic of its own (*Column 2*, …), so
-  *Finish* in it makes its own PDF. *✏ Rename…* names it.
+- With Dash to Panel's window peek on (the pointer resting on a taskbar
+  preview), Nero Workspaces could leave windows see-through after you picked
+  another app. A window on a hidden workspace now gets no peek (its preview
+  still shows it), so every window comes back to full opacity.
 
-[Release notes 0.2.41](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.41) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
+[Release notes 0.2.42](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.42) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
 
 ---
 
@@ -298,7 +296,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.41.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.42.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
