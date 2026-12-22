@@ -236,8 +236,18 @@ the mouse button is down or the wheel turns, so moving around stays smooth; at m
 *Columns*: the list at the top right splits the board into 1 to 6 parts of the same
 size, side by side or *Stacked* (rows). Each part has its own bar and shows its own
 topic (or the main board) with its own scroll and zoom; the wheel scrolls the part
-under the mouse, and a paste or drop goes into it. A narrow part folds its buttons
-into a *…* menu.
+under the mouse, and a paste or drop goes into it. A part you add starts empty, on a
+topic of its own (*Column 2*, … — *✏ Rename…* in the topic list names it), so what you
+put there is saved and finished into a PDF apart; one that is still empty is removed
+with its part. A narrow part folds its buttons into a *…* menu.
+
+*✏ Draw* opens the drawing panel at the left: click a shape (rounded box, pill, box,
+outline, ellipse) to add it, write in it right away (double-click to write again),
+drag it to move it and its corner to resize it. Pick a colour (or any colour), one of
+the fonts installed on the system and a text size: they go to the next shape and to
+the shape you clicked last. Delete or its × removes a shape. A new shape goes under
+the one clicked last, as a flow goes. *By date* leaves the shapes where they are, and
+*Finish: PDF* puts them in as one picture, as drawn.
 
 *Topics*: the list at the top left keeps named boards apart (*+ New topic…*), each in
 its own folder (`topics/<name>/`). Files dropped or pasted are copied in (up to

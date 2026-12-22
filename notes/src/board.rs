@@ -57,6 +57,8 @@ pub struct Board {
     pub sort_down: bool,
     /// Made into a PDF with Finish.
     pub finished: bool,
+    /// A topic a new column made, not named since: it goes with its column while empty.
+    pub auto: bool,
     /// Keys a newer build wrote, kept.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -138,7 +140,54 @@ pub enum What {
     File {
         name: String,
     },
+    /// A diagram shape from the drawing panel: text in a coloured shape.
+    Shape {
+        text: String,
+        look: Look,
+        /// Its colour (the line of an outline), sRGB.
+        color: [u8; 3],
+        /// A system font family; empty: the board's own.
+        font: String,
+        /// Its text size (`size` is the item's own).
+        text_size: f32,
+    },
 }
+
+/// How a diagram shape is drawn.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    Rounded,
+    Pill,
+    Square,
+    Outline,
+    Ellipse,
+}
+
+/// The drawing panel's shapes: what each makes, and its name.
+const LOOKS: [(Look, &str); 5] = [
+    (Look::Rounded, "Rounded box"),
+    (Look::Pill, "Pill"),
+    (Look::Square, "Box"),
+    (Look::Outline, "Outline"),
+    (Look::Ellipse, "Ellipse"),
+];
+
+/// The drawing panel's colours.
+const PALETTE: [[u8; 3]; 12] = [
+    [66, 133, 244],
+    [52, 168, 83],
+    [251, 188, 5],
+    [233, 84, 32],
+    [234, 67, 53],
+    [236, 64, 122],
+    [155, 89, 182],
+    [26, 188, 156],
+    [120, 144, 156],
+    [240, 240, 240],
+    [90, 90, 90],
+    [30, 30, 30],
+];
 
 pub fn board_path() -> PathBuf {
     store::data_dir().join("board.json")
@@ -605,8 +654,9 @@ struct BoardApp {
     active: usize,
     /// Every topic: folder, name, finished.
     topics: Vec<(String, String, bool)>,
-    /// The name being typed for a new topic, and the column it is for.
-    naming: Option<(usize, String)>,
+    /// The name being typed for a new topic (or, `true`, a new name for the column's
+    /// topic), and the column it is for.
+    naming: Option<(usize, String, bool)>,
     /// A Finish under way: its result.
     export: Option<std::sync::mpsc::Receiver<String>>,
     /// A Shift + drag selection square: its column and where it began, on screen.
@@ -619,6 +669,58 @@ struct BoardApp {
     selected: Option<(egui::Id, usize, usize)>,
     /// The card its × removed last, until Undo can no longer bring it back.
     undo: Option<Undo>,
+    /// The drawing panel.
+    draw: Draw,
+    /// A Finish waiting for the picture of its drawing.
+    shot: Option<Shot>,
+}
+
+/// The drawing panel: open or not, what the next shape gets, the shape it restyles,
+/// and the system fonts.
+#[derive(Default)]
+struct Draw {
+    open: bool,
+    pen: Pen,
+    /// The shape clicked last (column, id): the panel's picks go to it.
+    picked: Option<(usize, String)>,
+    /// The column clicked in last: new shapes go there when none is picked.
+    col: usize,
+    /// System font families (read when the panel first opens), and the list's filter.
+    names: Vec<String>,
+    filter: String,
+    /// System fonts handed to egui, with the pass they were added in; None: unreadable.
+    fonts: HashMap<String, Option<(u64, egui::FontData)>>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Pen {
+    color: [u8; 3],
+    /// A system font family; empty: the board's own.
+    font: String,
+    size: f32,
+}
+
+impl Default for Pen {
+    fn default() -> Self {
+        Self {
+            color: PALETTE[0],
+            font: String::new(),
+            size: 18.0,
+        }
+    }
+}
+
+/// A Finish of column `col` that waits for a picture of its drawing: the column is
+/// shown fitted to its shapes, taken from the screen, then put back on `view`.
+struct Shot {
+    col: usize,
+    view: Option<[f32; 4]>,
+    /// The pass it started in, and when.
+    pass: u64,
+    since: Instant,
+    /// The shapes on screen, once drawn fitted.
+    rect: Option<Rect>,
+    got: Option<std::sync::mpsc::Receiver<std::sync::Arc<egui::ColorImage>>>,
 }
 
 /// A removed card: its board (a topic folder, else the main board), its place in the
@@ -700,12 +802,43 @@ fn topic_folder(name: &str) -> String {
         .unwrap_or(base)
 }
 
+/// A new, empty topic on disk (`auto`: made by a new column): its folder.
+fn make_topic(name: &str, auto: bool) -> std::io::Result<String> {
+    let folder = topic_folder(name);
+    let dir = topics_dir().join(&folder);
+    let b = Board {
+        name: name.trim().to_owned(),
+        auto,
+        ..Default::default()
+    };
+    std::fs::create_dir_all(dir.join("board"))?;
+    store::save_json(&dir.join("board.json"), &b)?;
+    Ok(folder)
+}
+
+/// The name of new column `n`'s topic: "Column n", or "Column n (2)", ... when taken.
+fn column_name(topics: &[(String, String, bool)], n: usize) -> String {
+    let base = format!("Column {n}");
+    (1..)
+        .map(|k| {
+            if k == 1 {
+                base.clone()
+            } else {
+                format!("{base} ({k})")
+            }
+        })
+        .find(|s| !topics.iter().any(|t| &t.1 == s))
+        .unwrap_or(base)
+}
+
 /// Sorted by date (undated last): left to right in rows, or (`down`) top to bottom in
-/// one column.
+/// one column. Shapes keep their spot: they belong to their drawing.
 fn lay_out_by_date(items: &mut [Item], down: bool) {
     const ROW: f32 = 2000.0;
     const GAP: f32 = 30.0;
-    let mut order: Vec<usize> = (0..items.len()).collect();
+    let mut order: Vec<usize> = (0..items.len())
+        .filter(|&i| !matches!(items[i].what, What::Shape { .. }))
+        .collect();
     order.sort_by(|&a, &b| {
         let k = |i: usize| (items[i].date.is_empty(), &items[i].date, &items[i].id);
         k(a).cmp(&k(b))
@@ -738,7 +871,14 @@ fn esc(s: &str) -> String {
 
 /// Write board `b` (its files in `dir`) by date to `out`: `<name>.html` and its
 /// pictures and files in `out/files/`. The html path.
-fn export_html(dir: &Path, b: &Board, out: &Path) -> std::io::Result<PathBuf> {
+/// The board's shapes go in as `drawing`, one picture where the first of them falls by
+/// date; without it, their text.
+fn export_html(
+    dir: &Path,
+    b: &Board,
+    out: &Path,
+    drawing: Option<&image::RgbaImage>,
+) -> std::io::Result<PathBuf> {
     let files = out.join("files");
     std::fs::create_dir_all(&files)?;
     let mut items: Vec<&Item> = b.items.iter().collect();
@@ -763,7 +903,11 @@ fn export_html(dir: &Path, b: &Board, out: &Path) -> std::io::Result<PathBuf> {
         n = items.len(),
         now = dated::now(),
     );
+    let mut drawn = false;
     for (k, it) in items.iter().enumerate() {
+        if matches!(it.what, What::Shape { .. }) && drawing.is_some() && drawn {
+            continue;
+        }
         let when = if it.date.is_empty() {
             "no date".to_owned()
         } else {
@@ -775,7 +919,16 @@ fn export_html(dir: &Path, b: &Board, out: &Path) -> std::io::Result<PathBuf> {
             esc(&it.date_from)
         );
         match &it.what {
-            What::Text { text, .. } => {
+            What::Shape { .. } if let Some(img) = drawing => {
+                drawn = true;
+                img.save(files.join("drawing.png"))
+                    .map_err(std::io::Error::other)?;
+                // a tall one narrower (as a picture); a small one not blown up past its size
+                let (w, ht) = (img.width() as f32, img.height().max(1) as f32);
+                let width = (100.0 * 1.35 * w / ht).min(w / 6.8).min(100.0).round();
+                h += &format!("<img src=\"files/drawing.png\" style=\"width:{width}%\">\n");
+            }
+            What::Text { text, .. } | What::Shape { text, .. } => {
                 let lines: Vec<String> = text.lines().map(esc).collect();
                 h += &format!("<p>{}</p>\n", lines.join("<br>"));
             }
@@ -903,6 +1056,8 @@ impl BoardApp {
             menu_at: Pos2::ZERO,
             selected: None,
             undo: None,
+            draw: Draw::default(),
+            shot: None,
         }
     }
 
@@ -995,20 +1150,38 @@ impl BoardApp {
         self.save_now();
     }
 
-    /// Split the window into `n` columns (or rows); new ones show the main board.
+    /// Split the window into `n` columns (or rows); each new one starts on an empty
+    /// topic of its own, so what goes there is saved (and made into a PDF) apart.
     fn set_panes(&mut self, n: usize, stacked: bool) {
         if !self.save_now() {
             return;
         }
-        self.board
-            .panes
-            .resize(n.clamp(1, MAX_PANES), Pane::default());
+        let n = n.clamp(1, MAX_PANES);
+        while self.board.panes.len() < n {
+            let name = column_name(&self.topics, self.board.panes.len() + 1);
+            match make_topic(&name, /* auto = */ true) {
+                Ok(f) => {
+                    self.open.insert(f.clone(), load_topic(&f));
+                    self.topics = list_topics();
+                    self.board.panes.push(Pane {
+                        topic: Some(f),
+                        view: None,
+                    });
+                }
+                Err(e) => {
+                    self.info = Some((format!("Column not added: {e}"), Instant::now()));
+                    break;
+                }
+            }
+        }
+        self.board.panes.truncate(n);
         self.board.stacked = stacked;
         self.forget_unshown();
         self.save_now();
     }
 
-    /// Topics no column shows any more are let go (saved already), and their pictures.
+    /// Topics no column shows any more are let go (saved already), and their pictures;
+    /// a column's own topic that never got anything is removed.
     fn forget_unshown(&mut self) {
         let n = self.board.panes.len();
         self.active = self.active.min(n - 1);
@@ -1020,25 +1193,40 @@ impl BoardApp {
             .iter()
             .filter_map(|p| p.topic.clone())
             .collect();
+        let mut gone = false;
+        for (f, t) in &self.open {
+            if !shown.contains(f) && t.board.auto && t.board.items.is_empty() {
+                // a failure only leaves an empty topic in the list
+                match std::fs::remove_dir_all(topics_dir().join(f)) {
+                    Ok(()) => gone = true,
+                    Err(e) => elog!("nero-notes: empty topic {f} not removed: {e}"),
+                }
+            }
+        }
         self.open.retain(|f, _| shown.contains(f));
+        if gone {
+            self.topics = list_topics();
+        }
         self.textures.clear();
     }
 
     fn new_topic(&mut self, name: &str) {
-        let folder = topic_folder(name);
-        let dir = topics_dir().join(&folder);
-        let b = Board {
-            name: name.trim().to_owned(),
-            ..Default::default()
-        };
-        if let Err(e) = std::fs::create_dir_all(dir.join("board"))
-            .and_then(|()| store::save_json(&dir.join("board.json"), &b))
-        {
-            self.info = Some((format!("Topic not made: {e}"), Instant::now()));
-            return;
+        match make_topic(name, /* auto = */ false) {
+            Ok(folder) => {
+                self.topics = list_topics();
+                self.switch(Some(folder));
+            }
+            Err(e) => self.info = Some((format!("Topic not made: {e}"), Instant::now())),
         }
+    }
+
+    /// The topic in column `at` gets the name `name` (and is kept from now on).
+    fn rename_topic(&mut self, name: &str) {
+        let b = self.cur();
+        b.name = name.trim().to_owned();
+        b.auto = false;
+        self.save_now();
         self.topics = list_topics();
-        self.switch(Some(folder));
     }
 
     fn toggle_sorted(&mut self) {
@@ -1071,8 +1259,35 @@ impl BoardApp {
         self.board.panes[self.at].view = None;
     }
 
-    /// Finish: the board by date as HTML, then the PDF from it in the background.
+    /// Finish: the board by date as HTML, then the PDF from it in the background. A
+    /// board with shapes first has its drawing taken as a picture (see `Shot`).
     fn finish(&mut self, ctx: &egui::Context) {
+        let Some(r) = self
+            .cur_ref()
+            .items
+            .iter()
+            .filter(|it| matches!(it.what, What::Shape { .. }))
+            .map(|it| Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size)))
+            .reduce(|a, b| a.union(b))
+        else {
+            return self.export(ctx, None);
+        };
+        let view = self.board.panes[self.at].view;
+        let r = r.expand(24.0);
+        self.board.panes[self.at].view = Some([r.min.x, r.min.y, r.max.x, r.max.y]);
+        self.shot = Some(Shot {
+            col: self.at,
+            view,
+            pass: self.frames,
+            since: Instant::now(),
+            rect: None,
+            got: None,
+        });
+        self.info = Some(("✓ Taking the drawing…".to_owned(), Instant::now()));
+    }
+
+    /// The export of Finish, with the picture of the board's drawing if there is one.
+    fn export(&mut self, ctx: &egui::Context, drawing: Option<image::RgbaImage>) {
         let dir = self.dir();
         let b = self.cur_ref().clone();
         let name = if b.name.is_empty() {
@@ -1085,7 +1300,7 @@ impl BoardApp {
             .unwrap_or_else(|| dirs::home_dir().unwrap_or_default())
             .join("Nero topics")
             .join(format!("{name} {stamp}"));
-        let html = match export_html(&dir, &b, &out) {
+        let html = match export_html(&dir, &b, &out, drawing.as_ref()) {
             Ok(h) => h,
             Err(e) => {
                 self.info = Some((format!("Finish failed: {e}"), Instant::now()));
@@ -1215,7 +1430,9 @@ impl BoardApp {
                     Rect::from_min_max(r.min + Vec2::Y * BAR, r.max),
                     it.id.clone(),
                 )),
-                What::Text { text, .. } => texts.push((r.min, text.clone())),
+                What::Text { text, .. } | What::Shape { text, .. } => {
+                    texts.push((r.min, text.clone()))
+                }
                 What::Link { url } => texts.push((r.min, url.clone())),
                 What::File { name } => texts.push((r.min, name.clone())),
             }
@@ -1375,7 +1592,7 @@ impl BoardApp {
         date: Option<(String, &str)>,
     ) {
         let id = id.unwrap_or_else(new_id);
-        if matches!(what, What::Text { .. }) {
+        if matches!(what, What::Text { .. } | What::Shape { .. }) {
             self.focus = Some((self.at, id.clone()));
         }
         let pos = [self.drop_at.x - size[0] / 2.0, self.drop_at.y - 12.0];
@@ -1548,9 +1765,10 @@ impl BoardApp {
 
     /// The topic list of column `at`, and the name field of a new topic.
     fn topic_picker(&mut self, ui: &mut egui::Ui, width: f32) {
-        if let Some((k, name)) = &mut self.naming
+        if let Some((k, name, rename)) = &mut self.naming
             && *k == self.at
         {
+            let rename = *rename;
             let t = ui.add(
                 egui::TextEdit::singleline(name)
                     .hint_text("Topic name")
@@ -1560,9 +1778,14 @@ impl BoardApp {
             t.request_focus();
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
             let name = name.clone();
-            if (enter || icon(ui, "✔", "Make the topic").clicked()) && !name.trim().is_empty() {
+            let tip = if rename { "Rename" } else { "Make the topic" };
+            if (enter || icon(ui, "✔", tip).clicked()) && !name.trim().is_empty() {
                 self.naming = None;
-                self.new_topic(&name);
+                if rename {
+                    self.rename_topic(&name);
+                } else {
+                    self.new_topic(&name);
+                }
             } else if icon(ui, "✖", "Cancel").clicked()
                 || ui.input(|i| i.key_pressed(egui::Key::Escape))
             {
@@ -1577,7 +1800,7 @@ impl BoardApp {
             None => "Board".to_owned(),
         };
         let mut pick: Option<Option<String>> = None;
-        let mut naming = false;
+        let (mut naming, mut renaming) = (false, false);
         egui::ComboBox::from_id_salt("board-topic")
             .selected_text(RichText::new(shown).strong())
             .width(width)
@@ -1594,9 +1817,13 @@ impl BoardApp {
                 }
                 ui.separator();
                 naming = ui.button("+ New topic…").clicked();
+                renaming = here.is_some() && ui.button("✏ Rename…").clicked();
             });
         if naming {
-            self.naming = Some((self.at, String::new()));
+            self.naming = Some((self.at, String::new(), false));
+        }
+        if renaming {
+            self.naming = Some((self.at, self.cur_ref().name.clone(), true));
         }
         if let Some(p) = pick {
             self.switch(p);
@@ -1720,7 +1947,21 @@ impl BoardApp {
             self.set_sort_down(!down);
             picked = true;
         }
-        let busy = self.export.is_some();
+        if ui
+            .selectable_label(
+                self.draw.open,
+                RichText::new(if short { "✏" } else { "✏ Draw" }).size(13.0),
+            )
+            .on_hover_text("Drawing panel: diagram shapes, colours, fonts")
+            .clicked()
+        {
+            self.draw.open = !self.draw.open;
+            if self.draw.open && self.draw.names.is_empty() {
+                self.draw.names = system_fonts();
+            }
+            picked = true;
+        }
+        let busy = self.export.is_some() || self.shot.is_some();
         if ui
             .add_enabled(
                 !busy,
@@ -1782,6 +2023,9 @@ impl BoardApp {
             .and_then(|p| rects.iter().position(|r| r.contains(p)))
         {
             self.active = k;
+            if ui.input(|i| i.pointer.primary_pressed()) {
+                self.draw.col = k;
+            }
         }
         // shows in the gaps: the line between the columns
         ui.painter()
@@ -1843,7 +2087,11 @@ impl BoardApp {
                             .filter(|p| outer.contains(*p))
                             .map_or_else(|| to_scene(outer.center()), to_scene);
                     }
-                    grid(ui, to_scene(outer.min), to_scene(outer.max));
+                    // being taken for a PDF: no dots, no selection marks
+                    let bare = self.shot.as_ref().is_some_and(|s| s.col == self.at);
+                    if !bare {
+                        grid(ui, to_scene(outer.min), to_scene(outer.max));
+                    }
                     // only the cards in view (and one held by the mouse) are laid out and drawn
                     let seen = ui.clip_rect().expand(40.0);
                     let mut redated = false;
@@ -1873,6 +2121,7 @@ impl BoardApp {
                     let blue = Color32::from_rgb(90, 160, 255);
                     if let Some((col, ids)) = &self.picked
                         && *col == self.at
+                        && !bare
                     {
                         for it in self
                             .cur_ref()
@@ -1901,6 +2150,19 @@ impl BoardApp {
                             egui::StrokeKind::Inside,
                         );
                         band = Some(r);
+                    }
+                    if bare {
+                        let shapes = self
+                            .cur_ref()
+                            .items
+                            .iter()
+                            .filter(|it| matches!(it.what, What::Shape { .. }))
+                            .map(|it| Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size)))
+                            .reduce(|a, b| a.union(b));
+                        if let (Some(s), Some(r)) = (&mut self.shot, shapes) {
+                            let r = from_global.map_or(r, |t| t.inverse().mul_rect(r));
+                            s.rect = Some(r.expand(8.0).intersect(outer));
+                        }
                     }
                 });
                 if resp.response.drag_started_by(egui::PointerButton::Primary) && shift {
@@ -1939,6 +2201,9 @@ impl BoardApp {
                 };
                 if resp.response.clicked() && !self.pressed_typing && !on_item(self.drop_at) {
                     self.click_at = Some((Instant::now(), self.drop_at, self.at));
+                }
+                if resp.response.clicked() {
+                    self.draw.picked = None;
                 }
                 if resp.response.double_clicked() {
                     self.click_at = None;
@@ -2034,6 +2299,9 @@ impl BoardApp {
     }
 
     fn item_ui(&mut self, ui: &mut egui::Ui, i: usize) -> ItemAct {
+        if matches!(self.cur_ref().items[i].what, What::Shape { .. }) {
+            return self.shape_ui(ui, i);
+        }
         let mut act = ItemAct::None;
         let dir = self.dir();
         let at = self.at;
@@ -2055,7 +2323,7 @@ impl BoardApp {
         let rect = Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size));
         let (paper, header) = match &it.what {
             What::Text { color, .. } => theme::NOTE_COLORS[color % theme::NOTE_COLORS.len()],
-            What::Link { .. } | What::File { .. } => (
+            What::Link { .. } | What::File { .. } | What::Shape { .. } => (
                 Color32::from_rgb(222, 232, 246),
                 Color32::from_rgb(170, 196, 232),
             ),
@@ -2265,38 +2533,10 @@ impl BoardApp {
                     ui.put(body, egui::Label::new("⚠ picture missing"));
                 }
             },
+            What::Shape { .. } => {}
         }
 
-        // resize grip; a picture keeps its shape
-        let grip = Rect::from_min_max(rect.max - Vec2::splat(14.0), rect.max);
-        let g = ui.interact(grip, id.with("grip"), Sense::drag());
-        if g.dragged() {
-            let d = g.drag_delta();
-            let mut w = (it.size[0] + d.x).max(80.0);
-            let mut h = (it.size[1] + d.y).max(50.0);
-            if matches!(it.what, What::Image) && it.size[0] > 0.0 {
-                let ratio = (it.size[1] - BAR) / it.size[0];
-                h = w * ratio + BAR;
-                w = w.max(80.0);
-            }
-            it.size = [w, h];
-        }
-        let c = if g.hovered() {
-            Color32::WHITE
-        } else {
-            Color32::from_gray(140)
-        };
-        for k in 0..3 {
-            let o = 3.0 + k as f32 * 4.0;
-            ui.painter().line_segment(
-                [
-                    Pos2::new(grip.max.x - o, grip.max.y - 2.0),
-                    Pos2::new(grip.max.x - 2.0, grip.max.y - o),
-                ],
-                Stroke::new(1.2, c),
-            );
-        }
-        g.on_hover_cursor(egui::CursorIcon::ResizeNwSe);
+        grip(ui, it, id);
         if let Some(k) = new_sel {
             self.selected = k;
         }
@@ -2311,6 +2551,434 @@ impl BoardApp {
             self.info = Some((e, Instant::now()));
         }
         act
+    }
+
+    /// Diagram shape `i`: drag it to move it, click it to give it the drawing panel's
+    /// picks, double-click it to write in it; its × or Delete removes it.
+    fn shape_ui(&mut self, ui: &mut egui::Ui, i: usize) -> ItemAct {
+        let at = self.at;
+        let (item_id, font) = match &self.cur_ref().items[i] {
+            Item {
+                id,
+                what: What::Shape { font, .. },
+                ..
+            } => (id.clone(), font.clone()),
+            _ => return ItemAct::None,
+        };
+        let family = self.family(ui.ctx(), &font);
+        let focus = self
+            .focus
+            .take_if(|(k, f)| *k == at && *f == item_id)
+            .is_some();
+        let picked = self
+            .draw
+            .picked
+            .as_ref()
+            .is_some_and(|(k, f)| *k == at && *f == item_id);
+        // being taken for a PDF: the shapes alone, no marks or hints
+        let bare = self.shot.as_ref().is_some_and(|s| s.col == at);
+        let id = card_id(at, &item_id);
+        let tid = id.with("text");
+        let px = ui
+            .ctx()
+            .layer_transform_from_global(ui.layer_id())
+            .map_or(1.0, |t| t.scaling);
+        let mut act = ItemAct::None;
+        let it = &mut self.cur().items[i];
+        let rect = Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size));
+        let body = ui.interact(rect, id.with("bar"), Sense::click_and_drag());
+        if body.drag_started() || body.clicked() {
+            act = ItemAct::Front;
+        }
+        if body.dragged() {
+            let d = body.drag_delta();
+            it.pos = [it.pos[0] + d.x, it.pos[1] + d.y];
+        }
+        let start = focus || body.double_clicked();
+        let editing = start || ui.memory(|m| m.has_focus(tid));
+        let What::Shape {
+            text,
+            look,
+            color,
+            text_size,
+            ..
+        } = &mut it.what
+        else {
+            return act;
+        };
+        let c = Color32::from_rgb(color[0], color[1], color[2]);
+        paint_shape(ui.painter(), rect, *look, c, 2.0);
+        let ink = ink_on(*look, c);
+        let inner = shape_text_rect(rect, *look);
+        let font_id = egui::FontId::new(*text_size, family);
+        if editing {
+            let t = ui.put(
+                inner,
+                egui::TextEdit::multiline(text)
+                    .id(tid)
+                    .frame(egui::Frame::NONE)
+                    .font(font_id)
+                    .text_color(ink)
+                    .align(egui::Align2::CENTER_CENTER)
+                    .desired_width(inner.width()),
+            );
+            if start {
+                t.request_focus();
+            }
+        } else {
+            let (shown, ink) = match (text.is_empty(), bare) {
+                (false, _) => (text.as_str(), ink),
+                (true, false) => ("double-click to write", ink.gamma_multiply(0.45)),
+                (true, true) => ("", ink),
+            };
+            let mut job =
+                egui::text::LayoutJob::simple(shown.to_owned(), font_id, ink, inner.width());
+            job.halign = egui::Align::Center;
+            let g = ui.painter().layout_job(job);
+            let to = inner.center() - g.rect.center().to_vec2();
+            ui.painter()
+                .with_clip_rect(rect.intersect(ui.clip_rect()))
+                .galley(to, g, ink);
+        }
+        if !bare {
+            if picked {
+                ui.painter().rect_stroke(
+                    rect.expand(4.0 * px),
+                    CornerRadius::same(6),
+                    Stroke::new(1.5 * px, Color32::from_rgb(90, 160, 255)),
+                    egui::StrokeKind::Outside,
+                );
+            }
+            if picked || ui.rect_contains_pointer(rect.expand(14.0)) {
+                let x = Rect::from_center_size(rect.right_top(), Vec2::splat(18.0));
+                if ui
+                    .put(x, egui::Button::new("×").corner_radius(9))
+                    .on_hover_text("Remove from the board")
+                    .clicked()
+                {
+                    return ItemAct::Delete;
+                }
+                grip(ui, it, id);
+            }
+        }
+        if picked
+            && !editing
+            && ui.input(|i| i.key_pressed(egui::Key::Delete))
+            && ui.memory(|m| m.focused().is_none())
+        {
+            act = ItemAct::Delete;
+        }
+        // clicked: the panel shows its colour, font and size, and its picks go to it
+        if body.clicked() || body.drag_started() || start {
+            if let What::Shape {
+                color,
+                font,
+                text_size,
+                ..
+            } = &self.cur_ref().items[i].what
+            {
+                self.draw.pen = Pen {
+                    color: *color,
+                    font: font.clone(),
+                    size: *text_size,
+                };
+            }
+            self.draw.picked = Some((at, item_id));
+        }
+        act
+    }
+
+    /// The egui family of system font `name` (empty: the board's own). A font is read
+    /// and handed to egui on first use, and drawn with from the next pass on; until
+    /// then, and when it cannot be read, the board's own stands in.
+    fn family(&mut self, ctx: &egui::Context, name: &str) -> egui::FontFamily {
+        let key = format!("system:{name}");
+        match self.draw.fonts.get(name) {
+            _ if name.is_empty() => return egui::FontFamily::Proportional,
+            Some(Some((pass, _))) if *pass < self.frames => {
+                return egui::FontFamily::Name(key.into());
+            }
+            Some(_) => return egui::FontFamily::Proportional,
+            None => {}
+        }
+        let font = match load_system_font(name) {
+            Ok(f) => Some((self.frames, f)),
+            Err(e) => {
+                elog!("nero-notes: font {name}: {e}");
+                None
+            }
+        };
+        self.draw.fonts.insert(name.to_owned(), font);
+        let mut defs = egui::FontDefinitions::default();
+        let base = defs
+            .families
+            .get(&egui::FontFamily::Proportional)
+            .cloned()
+            .unwrap_or_default();
+        for (n, (_, f)) in self
+            .draw
+            .fonts
+            .iter()
+            .filter_map(|(n, f)| Some((format!("system:{n}"), f.as_ref()?)))
+        {
+            defs.font_data
+                .insert(n.clone(), std::sync::Arc::new(f.clone()));
+            // its glyphs first, then the board's own for what it lacks
+            let chain = std::iter::once(n.clone())
+                .chain(base.iter().cloned())
+                .collect();
+            defs.families
+                .insert(egui::FontFamily::Name(n.into()), chain);
+        }
+        ctx.set_fonts(defs);
+        ctx.request_repaint();
+        egui::FontFamily::Proportional
+    }
+
+    /// A new shape `look` in the middle of the column's view, with the panel's picks,
+    /// ready to write in.
+    fn add_shape(&mut self, look: Look) {
+        let size = match look {
+            Look::Pill => [170.0, 54.0],
+            Look::Ellipse => [170.0, 110.0],
+            _ => [180.0, 84.0],
+        };
+        let pen = self.draw.pen.clone();
+        // in the column of the shape picked last, under it, as a flow goes; else in the
+        // middle of the column clicked in last (the way to the panel crosses others)
+        let below = self.draw.picked.clone().and_then(|(col, id)| {
+            self.at = col.min(self.board.panes.len() - 1);
+            let last = self.cur_ref().items.iter().find(|it| it.id == id)?;
+            let x = last.pos[0] + last.size[0] / 2.0;
+            Some(Pos2::new(x, last.pos[1] + last.size[1] + 40.0 + 12.0))
+        });
+        if below.is_none() {
+            self.at = self.draw.col.min(self.board.panes.len() - 1);
+        }
+        let view = self.board.panes[self.at].view.or(self.cur_ref().view);
+        self.drop_at = below.unwrap_or_else(|| {
+            view.map_or(self.drop_at, |v| {
+                Pos2::new((v[0] + v[2]) / 2.0, (v[1] + v[3]) / 2.0)
+            })
+        });
+        self.add(
+            What::Shape {
+                text: String::new(),
+                look,
+                color: pen.color,
+                font: pen.font,
+                text_size: pen.size,
+            },
+            size,
+            None,
+            Some((dated::now(), "made")),
+        );
+    }
+
+    /// The drawing panel, at the left: shapes to add, colours, a system font and a text
+    /// size. Its picks go to the next shape and to the shape clicked last.
+    fn draw_panel(&mut self, ui: &mut egui::Ui) {
+        let before = self.draw.pen.clone();
+        let (mut add, mut close) = (None, false);
+        let label = |t: &str| RichText::new(t).small().color(Color32::from_gray(170));
+        egui::Panel::left("board-draw")
+            .exact_size(196.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::from_gray(34))
+                    .inner_margin(egui::Margin::same(8)),
+            )
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Draw").strong());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        close = icon(ui, "✖", "Close the drawing panel").clicked();
+                    });
+                });
+                ui.add_space(4.0);
+                ui.label(label("Shapes: click to add"));
+                let [r, g, b] = self.draw.pen.color;
+                let c = Color32::from_rgb(r, g, b);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    for (look, name) in LOOKS {
+                        let (r, resp) =
+                            ui.allocate_exact_size(Vec2::new(28.0, 20.0), Sense::click());
+                        if resp.hovered() {
+                            ui.painter().rect_filled(
+                                r.expand(2.0),
+                                CornerRadius::same(4),
+                                Color32::from_gray(70),
+                            );
+                        }
+                        paint_shape(ui.painter(), r.shrink(1.0), look, c, 1.5);
+                        if resp.on_hover_text(name).clicked() {
+                            add = Some(look);
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+                ui.label(label("Colour"));
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::splat(4.0);
+                    for p in PALETTE {
+                        let (r, resp) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
+                        // a line round each: the dark ones stand out from the panel
+                        ui.painter().rect(
+                            r,
+                            CornerRadius::same(4),
+                            Color32::from_rgb(p[0], p[1], p[2]),
+                            Stroke::new(1.0, Color32::from_gray(90)),
+                            egui::StrokeKind::Inside,
+                        );
+                        if self.draw.pen.color == p {
+                            ui.painter().rect_stroke(
+                                r.expand(2.0),
+                                CornerRadius::same(5),
+                                Stroke::new(1.5, Color32::WHITE),
+                                egui::StrokeKind::Outside,
+                            );
+                        }
+                        if resp.clicked() {
+                            self.draw.pen.color = p;
+                        }
+                    }
+                    egui::color_picker::color_edit_button_srgb(ui, &mut self.draw.pen.color)
+                        .on_hover_text("Any colour");
+                });
+                ui.add_space(6.0);
+                ui.label(label("Text"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.draw.filter)
+                        .hint_text("Search fonts")
+                        .desired_width(f32::INFINITY),
+                );
+                egui::ScrollArea::vertical()
+                    .max_height(180.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        let pen = &mut self.draw.pen;
+                        if ui
+                            .selectable_label(pen.font.is_empty(), "Board font")
+                            .clicked()
+                        {
+                            pen.font.clear();
+                        }
+                        let f = self.draw.filter.to_lowercase();
+                        for name in self
+                            .draw
+                            .names
+                            .iter()
+                            .filter(|n| n.to_lowercase().contains(&f))
+                        {
+                            if ui.selectable_label(*name == pen.font, name).clicked() {
+                                pen.font = name.clone();
+                            }
+                        }
+                        if self.draw.names.is_empty() {
+                            ui.label(label("No system fonts found (fc-list)"));
+                        }
+                    });
+                ui.horizontal(|ui| {
+                    ui.label("Size");
+                    ui.add(
+                        egui::DragValue::new(&mut self.draw.pen.size)
+                            .range(8.0..=96.0)
+                            .speed(0.5),
+                    );
+                });
+                let font = self.draw.pen.font.clone();
+                let family = self.family(ui.ctx(), &font);
+                ui.label(RichText::new("Aa Bb Cc 123").font(egui::FontId::new(20.0, family)));
+                ui.add_space(8.0);
+                ui.label(label(
+                    "Click a shape: it takes these · double-click: write in it · Delete: remove it",
+                ));
+            });
+        if close {
+            self.draw.open = false;
+        }
+        // a pick restyles the shape clicked last
+        if self.draw.pen != before
+            && let Some((col, id)) = self.draw.picked.clone()
+            && col < self.board.panes.len()
+        {
+            let pen = self.draw.pen.clone();
+            let at = std::mem::replace(&mut self.at, col);
+            if let Some(What::Shape {
+                color,
+                font,
+                text_size,
+                ..
+            }) = self
+                .cur()
+                .items
+                .iter_mut()
+                .find(|it| it.id == id)
+                .map(|it| &mut it.what)
+            {
+                *color = pen.color;
+                *font = pen.font;
+                *text_size = pen.size;
+            }
+            self.at = at;
+        }
+        if let Some(look) = add {
+            let at = self.at;
+            self.add_shape(look);
+            self.at = at;
+        }
+    }
+
+    /// The steps of a Finish with a drawing (see `Shot`): once the column was drawn
+    /// fitted, the screen is taken, the drawing cut out, the view put back, then the
+    /// export; with no picture after 3 s, the export goes on without it.
+    fn take_shot(&mut self, ctx: &egui::Context) {
+        let frames = self.frames;
+        let Some(s) = &mut self.shot else {
+            return;
+        };
+        let mut img = None;
+        let done = match &s.got {
+            // the info line shows up a pass after Finish: taken once the layout is still
+            None if s.rect.is_some() && frames > s.pass + 2 => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let c = ctx.clone();
+                ctx.request_screenshot(move |i| {
+                    // a closed board no longer wants it
+                    let _ = tx.send(i);
+                    c.request_repaint();
+                });
+                s.got = Some(rx);
+                false
+            }
+            None => false,
+            Some(rx) => match rx.try_recv() {
+                Ok(i) => {
+                    img = Some(i);
+                    true
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => false,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => true,
+            },
+        } || s.since.elapsed() > Duration::from_secs(3);
+        if !done {
+            ctx.request_repaint_after(Duration::from_millis(30));
+            return;
+        }
+        let Some(s) = self.shot.take() else {
+            return;
+        };
+        let ppp = ctx.pixels_per_point();
+        let pic = img.zip(s.rect).and_then(|(i, r)| crop(&i, r * ppp));
+        if s.col >= self.board.panes.len() {
+            return;
+        }
+        self.board.panes[s.col].view = s.view;
+        let at = std::mem::replace(&mut self.at, s.col);
+        self.export(ctx, pic);
+        self.at = at;
     }
 
     /// Right-click Paste in text card `i` (egui id `tid`): over its selection, or at
@@ -2363,6 +3031,182 @@ impl BoardApp {
 }
 
 /// The egui id of a card in column `at`: the same card can be in two columns.
+/// The families in `fc-list --format='%{fontformat}\t%{family[0]}\n'` output that egui
+/// can draw (TrueType and OpenType/CFF, not Type 1 or bitmaps), sorted, once each.
+fn font_families(out: &str) -> Vec<String> {
+    let mut v: Vec<String> = out
+        .lines()
+        .filter_map(|l| {
+            let (format, family) = l.split_once('\t')?;
+            (matches!(format, "TrueType" | "CFF") && !family.is_empty()).then(|| family.to_owned())
+        })
+        .collect();
+    v.sort_by_key(|f| f.to_lowercase());
+    v.dedup();
+    v
+}
+
+fn system_fonts() -> Vec<String> {
+    match std::process::Command::new("fc-list")
+        .arg("--format=%{fontformat}\t%{family[0]}\n")
+        .output()
+    {
+        Ok(o) => font_families(&String::from_utf8_lossy(&o.stdout)),
+        Err(e) => {
+            elog!("nero-notes: no font list (fc-list): {e}");
+            Vec::new()
+        }
+    }
+}
+
+/// `family` in a fontconfig pattern: `\`, `-`, `:` and `,` are its syntax.
+fn fc_escape(family: &str) -> String {
+    family
+        .chars()
+        .flat_map(|c| {
+            matches!(c, '\\' | '-' | ':' | ',')
+                .then_some('\\')
+                .into_iter()
+                .chain([c])
+        })
+        .collect()
+}
+
+/// System font `family`, its regular face (through fontconfig), checked the way egui
+/// reads it: egui stops the program on a font it cannot read.
+fn load_system_font(family: &str) -> Result<egui::FontData, String> {
+    let out = std::process::Command::new("fc-match")
+        .arg("--format=%{file}\n%{index}\n%{family}")
+        .arg(format!("{}:style=Regular", fc_escape(family)))
+        .output()
+        .map_err(|e| format!("fc-match: {e}"))?;
+    let out = String::from_utf8_lossy(&out.stdout);
+    let mut l = out.lines();
+    let (file, index, names) = (
+        l.next().unwrap_or(""),
+        l.next().unwrap_or(""),
+        l.next().unwrap_or(""),
+    );
+    // for a family it does not have, fontconfig answers with another one
+    if !names.split(',').any(|n| n == family) {
+        return Err("not installed".to_owned());
+    }
+    let index: u32 = index
+        .parse()
+        .map_err(|_| format!("odd face index {index:?}"))?;
+    let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+    skrifa::FontRef::from_index(&bytes, index).map_err(|e| format!("{file}: {e}"))?;
+    Ok(egui::FontData::from_blob(std::sync::Arc::new(bytes), index))
+}
+
+/// A diagram shape's outline (`r`) in colour `c`; `line`: an outline's width.
+fn paint_shape(p: &egui::Painter, r: Rect, look: Look, c: Color32, line: f32) {
+    let round = |k: f32| CornerRadius::same(k.min(r.height() / 2.0).min(255.0) as u8);
+    // small (the panel's buttons) less round, so a box is not a pill
+    let corner = (r.height() * 0.2).min(14.0);
+    match look {
+        Look::Rounded => {
+            p.rect_filled(r, round(corner), c);
+        }
+        Look::Pill => {
+            p.rect_filled(r, round(r.height() / 2.0), c);
+        }
+        Look::Square => {
+            p.rect_filled(r, CornerRadius::same(2), c);
+        }
+        Look::Outline => {
+            p.rect_stroke(
+                r,
+                round(corner),
+                Stroke::new(line, c),
+                egui::StrokeKind::Inside,
+            );
+        }
+        Look::Ellipse => {
+            p.add(egui::Shape::ellipse_filled(r.center(), r.size() / 2.0, c));
+        }
+    }
+}
+
+/// The text colour on a shape: dark on a light fill, light on a dark one or on the
+/// board itself (an outline).
+fn ink_on(look: Look, c: Color32) -> Color32 {
+    let light = 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32 > 150.0;
+    if look != Look::Outline && light {
+        Color32::from_gray(25)
+    } else {
+        Color32::from_gray(240)
+    }
+}
+
+/// Where a shape's text goes: inside its line, and inside an ellipse's curve.
+fn shape_text_rect(r: Rect, look: Look) -> Rect {
+    match look {
+        // the largest box in an ellipse is 1/√2 of it
+        Look::Ellipse => Rect::from_center_size(r.center(), r.size() * 0.707),
+        Look::Pill => r.shrink2(Vec2::new(r.height() / 3.0, 6.0)),
+        _ => r.shrink(10.0),
+    }
+}
+
+/// The part `r` (in pixels) of screenshot `img`, as a picture; None when nothing of it
+/// is on the screenshot.
+fn crop(img: &egui::ColorImage, r: Rect) -> Option<image::RgbaImage> {
+    let [w, h] = img.size;
+    let (x0, y0) = (r.min.x.max(0.0) as usize, r.min.y.max(0.0) as usize);
+    let (x1, y1) = (
+        (r.max.x.ceil() as usize).min(w),
+        (r.max.y.ceil() as usize).min(h),
+    );
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let mut out = image::RgbaImage::new((x1 - x0) as u32, (y1 - y0) as u32);
+    for (x, y, p) in out.enumerate_pixels_mut() {
+        let c = img.pixels[(y0 + y as usize) * w + x0 + x as usize];
+        *p = image::Rgba(c.to_srgba_unmultiplied());
+    }
+    Some(out)
+}
+
+/// The resize grip at the bottom right of item `it`; a picture keeps its shape.
+fn grip(ui: &mut egui::Ui, it: &mut Item, id: egui::Id) {
+    let rect = Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size));
+    let grip = Rect::from_min_max(rect.max - Vec2::splat(14.0), rect.max);
+    let g = ui.interact(grip, id.with("grip"), Sense::drag());
+    if g.dragged() {
+        let d = g.drag_delta();
+        let mut w = (it.size[0] + d.x).max(80.0);
+        let mut h = (it.size[1] + d.y).max(if matches!(it.what, What::Shape { .. }) {
+            30.0
+        } else {
+            50.0
+        });
+        if matches!(it.what, What::Image) && it.size[0] > 0.0 {
+            let ratio = (it.size[1] - BAR) / it.size[0];
+            h = w * ratio + BAR;
+            w = w.max(80.0);
+        }
+        it.size = [w, h];
+    }
+    let c = if g.hovered() {
+        Color32::WHITE
+    } else {
+        Color32::from_gray(140)
+    };
+    for k in 0..3 {
+        let o = 3.0 + k as f32 * 4.0;
+        ui.painter().line_segment(
+            [
+                Pos2::new(grip.max.x - o, grip.max.y - 2.0),
+                Pos2::new(grip.max.x - 2.0, grip.max.y - o),
+            ],
+            Stroke::new(1.2, c),
+        );
+    }
+    g.on_hover_cursor(egui::CursorIcon::ResizeNwSe);
+}
+
 fn card_id(at: usize, id: &str) -> egui::Id {
     egui::Id::unique(("board-item", at, id))
 }
@@ -2563,7 +3407,11 @@ impl eframe::App for BoardApp {
                 self.undo_delete();
             }
         }
+        if self.draw.open {
+            self.draw_panel(ui);
+        }
         self.panes(ui);
+        self.take_shot(&ctx);
         if let Some((t, at, pane)) = self.click_at {
             let wait = ctx.options(|o| o.input_options.max_double_click_delay) as f32 + 0.05;
             if t.elapsed().as_secs_f32() >= wait {
@@ -2733,8 +3581,13 @@ mod tests {
                     date_from: String::new(),
                     free: None,
                 },
+                Item {
+                    what: shape("start", Look::Pill),
+                    ..item("e", "", 100.0)
+                },
             ],
             view: Some([0.0, 0.0, 10.0, 10.0]),
+            auto: true,
             placed_for: Some(("DP-3".into(), 4)),
             name: "Trip".into(),
             topic: Some("Trip".into()),
@@ -2807,6 +3660,141 @@ mod tests {
         }
     }
 
+    fn shape(text: &str, look: Look) -> What {
+        What::Shape {
+            text: text.into(),
+            look,
+            color: PALETTE[1],
+            font: "DejaVu Serif".into(),
+            text_size: 18.0,
+        }
+    }
+
+    #[test]
+    fn a_new_column_gets_a_name_no_topic_has() {
+        let t = |names: &[&str]| -> Vec<(String, String, bool)> {
+            names
+                .iter()
+                .map(|n| (n.to_string(), n.to_string(), false))
+                .collect()
+        };
+        assert_eq!(column_name(&t(&[]), 2), "Column 2");
+        assert_eq!(column_name(&t(&["Trip", "Column 3"]), 2), "Column 2");
+        assert_eq!(
+            column_name(&t(&["Column 2", "Column 2 (2)"]), 2),
+            "Column 2 (3)"
+        );
+    }
+
+    #[test]
+    fn sorting_leaves_the_drawing_where_it_is() {
+        let mut items = vec![
+            Item {
+                pos: [500.0, 600.0],
+                what: shape("a", Look::Rounded),
+                ..item("s", "2020-01-01 00:00", 100.0)
+            },
+            item("t", "2026-01-01 00:00", 100.0),
+        ];
+        lay_out_by_date(&mut items, false);
+        assert_eq!(items[0].pos, [500.0, 600.0]);
+        assert_eq!(items[1].pos, [0.0, 0.0], "the card is first by date");
+    }
+
+    #[test]
+    fn the_font_list_has_what_egui_can_draw_once() {
+        let out = "TrueType\tUbuntu\nCFF\tCantarell\nType 1\tNimbus Roman\nTrueType\tUbuntu\nPCF\tFixed\nTrueType\tabyssinica\n";
+        assert_eq!(font_families(out), ["abyssinica", "Cantarell", "Ubuntu"]);
+        assert_eq!(
+            fc_escape("Noto Sans-Mono: a,b\\"),
+            "Noto Sans\\-Mono\\: a\\,b\\\\"
+        );
+    }
+
+    #[test]
+    fn an_unreadable_font_is_refused_before_egui_sees_it() {
+        assert!(load_system_font("No Such Family Nero Test").is_err());
+        // the board's own font through fontconfig, when this machine has it
+        if let Ok(f) = load_system_font("DejaVu Sans") {
+            assert!(skrifa::FontRef::from_index(f.font.as_ref().as_ref(), f.index).is_ok());
+        }
+    }
+
+    #[test]
+    fn shape_text_is_readable_on_its_colour() {
+        assert_eq!(
+            ink_on(Look::Rounded, Color32::from_rgb(251, 188, 5)),
+            Color32::from_gray(25)
+        );
+        assert_eq!(
+            ink_on(Look::Rounded, Color32::from_rgb(30, 30, 30)),
+            Color32::from_gray(240)
+        );
+        // an outline's text stands on the dark board
+        assert_eq!(
+            ink_on(Look::Outline, Color32::from_rgb(240, 240, 240)),
+            Color32::from_gray(240)
+        );
+    }
+
+    #[test]
+    fn the_drawing_is_cut_out_of_the_screenshot() {
+        let mut img = egui::ColorImage::filled([4, 3], Color32::BLACK);
+        img.pixels[4 + 2] = Color32::RED; // x 2, y 1
+        let c = crop(
+            &img,
+            Rect::from_min_max(Pos2::new(1.0, 1.0), Pos2::new(3.0, 9.0)),
+        )
+        .unwrap();
+        assert_eq!(
+            (c.width(), c.height()),
+            (2, 2),
+            "kept inside the screenshot"
+        );
+        assert_eq!(c.get_pixel(1, 0).0, [255, 0, 0, 255]);
+        assert!(
+            crop(
+                &img,
+                Rect::from_min_max(Pos2::new(5.0, 0.0), Pos2::new(9.0, 2.0))
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn the_drawing_goes_into_the_pdf_once_or_as_text() {
+        let out = std::env::temp_dir().join(format!("nero-board-draw-{}", uuid::Uuid::new_v4()));
+        let b = Board {
+            name: "Plan".into(),
+            items: vec![
+                Item {
+                    what: shape("<start>", Look::Pill),
+                    ..item("s1", "2026-12-01 10:00", 100.0)
+                },
+                item("t", "2026-12-02 10:00", 100.0),
+                Item {
+                    what: shape("end", Look::Rounded),
+                    ..item("s2", "2026-12-03 10:00", 100.0)
+                },
+            ],
+            ..Default::default()
+        };
+        let pic = image::RgbaImage::from_pixel(340, 100, image::Rgba([1, 2, 3, 255]));
+        let html = export_html(Path::new("/nonexistent"), &b, &out, Some(&pic)).unwrap();
+        let h = std::fs::read_to_string(&html).unwrap();
+        let png = image::open(out.join("files/drawing.png")).unwrap();
+        assert_eq!((png.width(), png.height()), (340, 100));
+        assert_eq!(h.matches("files/drawing.png").count(), 1, "one picture");
+        assert!(h.contains("width:50%"), "no wider than it is: {h}");
+        assert!(!h.contains("&lt;start&gt;") && h.contains("&lt;t&gt;"));
+        assert!(h.find("drawing.png").unwrap() < h.find("&lt;t&gt;").unwrap());
+        // no picture (the screen could not be taken): the shapes' text
+        let html = export_html(Path::new("/nonexistent"), &b, &out, None).unwrap();
+        let h = std::fs::read_to_string(&html).unwrap();
+        std::fs::remove_dir_all(&out).unwrap();
+        assert!(h.contains("&lt;start&gt;") && h.contains("<p>end</p>"));
+    }
+
     fn item(id: &str, date: &str, w: f32) -> Item {
         Item {
             id: id.into(),
@@ -2872,7 +3860,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let html = export_html(Path::new("/nonexistent"), &b, &out).unwrap();
+        let html = export_html(Path::new("/nonexistent"), &b, &out, None).unwrap();
         let h = std::fs::read_to_string(&html).unwrap();
         std::fs::remove_dir_all(&out).unwrap();
         assert!(html.ends_with("Trip.html"));
