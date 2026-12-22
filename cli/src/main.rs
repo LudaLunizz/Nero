@@ -3,7 +3,7 @@
 //! this crate reads files, runs programs and prints.
 //!
 //! ```text
-//! nero sysmon [refresh]                      the Argos system monitor (what Argos runs every second)
+//! nero sysmon                                the Argos system monitor (what Argos runs every second)
 //! nero taskbar setup [--monitor CONNECTOR]   Windows-like taskbar, system monitor, Argos buttons
 //! nero taskbar undo                          put back what the setup changed
 //! ```
@@ -13,7 +13,7 @@ mod taskbar;
 
 const HELP: &str = "nero: Nero's command line tool
 
-  nero sysmon [refresh]                      Argos panel text: Claude usage, network, RAM, CPU, GPU
+  nero sysmon                                Argos panel text: network, RAM, CPU, GPU
   nero taskbar setup [--monitor CONNECTOR]   Dash to Panel at the bottom of every monitor, the
                                              system monitor in Argos, and (with --monitor, e.g.
                                              DP-1) the Argos buttons on that monitor's taskbar

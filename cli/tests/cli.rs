@@ -1,5 +1,5 @@
 //! The `nero` command, end to end, in a throwaway HOME. The real desktop is never
-//! touched: the sysmon runs without a Claude login (so no network call), and the
+//! touched: the sysmon keeps its state in the throwaway HOME, and the
 //! taskbar setup runs against fake dconf / gsettings / gnome-extensions programs
 //! that only write down what they were asked.
 
@@ -8,7 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A new empty folder for one test, removed when it goes out of scope (also when the
 /// test fails). The name holds the test name, the pid and a counter, so no two tests
@@ -69,17 +69,9 @@ fn sysmon_panel_and_dropdown() {
     assert!(first.status.success());
     std::thread::sleep(Duration::from_millis(1100));
     let out = stdout(&nero(&home, None, &["sysmon"]));
-    // the background usage fetch has no login to use: it says so
-    let usage = home.join("run/argos-sysmon/claude");
-    let t = Instant::now();
-    while !fs::read_to_string(&usage).is_ok_and(|s| s.starts_with("nologin")) {
-        assert!(
-            t.elapsed() < Duration::from_secs(10),
-            "no usage state: {:?}",
-            fs::read_to_string(&usage)
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    // no Claude usage: nothing about it in the text, and no usage file
+    assert!(!out.contains("Claude") && !out.contains("usage"), "{out}");
+    assert!(!home.join("run/argos-sysmon/claude").exists());
     assert!(
         out.lines().next().unwrap().starts_with("<tt>")
             && out
@@ -96,25 +88,23 @@ fn sysmon_panel_and_dropdown() {
         "{out}"
     );
     assert!(out.lines().any(|l| l.starts_with("CPU: ")), "{out}");
-    assert!(out.contains("param1=sysmon param2=refresh"), "{out}");
     let mode = fs::metadata(home.join("run/argos-sysmon"))
         .unwrap()
         .permissions()
         .mode()
         & 0o777;
     assert_eq!(mode, 0o700);
-    // the next panel shows the sign-in hint
+    // state with something planted in it is not trusted
+    fs::write(
+        home.join("run/argos-sysmon/net"),
+        "$(touch /tmp/nero-planted) 1 2\n",
+    )
+    .unwrap();
     let out = stdout(&nero(&home, None, &["sysmon"]));
     assert!(
-        out.contains("Claude usage: sign in to Claude Code first (run: claude)"),
+        out.contains("Download: 0.0 MB/s   Upload: 0.0 MB/s"),
         "{out}"
     );
-    // a refresh within 30 s of the last fetch does nothing and exits well
-    assert!(nero(&home, None, &["sysmon", "refresh"]).status.success());
-    // state with something planted in it is not trusted
-    fs::write(&usage, "$(touch /tmp/nero-planted) 1 2 a b c\n").unwrap();
-    let out = stdout(&nero(&home, None, &["sysmon"]));
-    assert!(out.contains("Claude usage: loading…"), "{out}");
     assert!(!Path::new("/tmp/nero-planted").exists());
 }
 
