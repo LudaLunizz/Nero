@@ -39,6 +39,8 @@ ksni = { version = "0.3.9", default-features = false, features = ["tokio", "bloc
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 # click-to-paste on the board reads the clipboard itself (already in through eframe's clipboard)
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
+# reads a system font before egui does: egui stops the program on one it cannot read
+skrifa = { version = "0.44", default-features = false, features = ["std"] }
 tokio = { version = "1", features = ["rt", "net", "time"] }
 
 [profile.release]
