@@ -169,7 +169,7 @@ dependencies = [
 
 [[package]]
 name = "nero-core"
-version = "0.2.39"
+version = "0.2.40"
 dependencies = [
  "serde",
  "serde_json",
@@ -177,7 +177,7 @@ dependencies = [
 
 [[package]]
 name = "nero-session"
-version = "0.2.39"
+version = "0.2.40"
 dependencies = [
  "nero-core",
  "serde_json",
