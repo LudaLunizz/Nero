@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0240"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0241"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -35,22 +35,18 @@ inside the shell with zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.40
+## What's new in 0.2.41
 
-**Review fixes** (#210, PR #211): 64 fixes from a full review of 0.2.39.
+**Drawing on the notes board, and columns of their own** (#214, PR #215).
 
-- GNOME 49 and 50 only: 46-48 are dropped.
-- Nero Tiling: a window you moved after it was tiled is no longer pulled back
-  to its tile corner; shortcuts need a modifier other than Shift; Super+arrow
-  on a maximized window no longer saves the maximized size as its own.
-- Nero Notes: the × on a board card shows *Deleted · Undo* for 8 seconds;
-  pictures follow their EXIF rotation; closing the key prompt no longer makes
-  the service restart in a loop.
-- Keep-on-screen leaves windows alone while Nero Tiling is placing them.
-- Layout restore matches windows better when an app has several of them.
-- KDE: fixes in nero-session, prompts, tiling and app start-up at login.
+- *✏ Draw* opens a panel at the left of the board: rounded boxes, pills,
+  boxes, outlines and ellipses with text in them, twelve colours plus any
+  colour, every font installed on your system and a text size. *Finish* puts
+  the drawing into the PDF as one picture.
+- A column you add starts empty on a topic of its own (*Column 2*, …), so
+  *Finish* in it makes its own PDF. *✏ Rename…* names it.
 
-[Release notes 0.2.40](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.40) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
+[Release notes 0.2.41](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.41) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
 
 ---
 
@@ -297,7 +293,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.40.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.41.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
