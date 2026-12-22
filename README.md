@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0239"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0240"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -35,21 +35,22 @@ inside the shell with zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.39
+## What's new in 0.2.40
 
-**Nero on KDE Plasma** (#207, PR #208).
+**Review fixes** (#210, PR #211): 64 fixes from a full review of 0.2.39.
 
-- Nero now runs on KDE Plasma 6 (Wayland) as a KWin script, with the Rust core
-  rewritten in plain JS: keep-on-screen, password prompts on the screen you
-  pick, the top-edge hold, auto-tiling on KWin's own tiles, *Meta+F* to fill
-  free space and *Meta+Shift+T* to retile.
-- `nero-session` brings back the saved layout at login (and starts apps that
-  are missing) and serves the window API, so `nero-mcp` works on both desktops.
-- Per-monitor desktops, and a tray icon for Nero Notes.
-- See [Nero on KDE Plasma](#nero-on-kde-plasma) to install it. On GNOME nothing
-  changes.
+- GNOME 49 and 50 only: 46-48 are dropped.
+- Nero Tiling: a window you moved after it was tiled is no longer pulled back
+  to its tile corner; shortcuts need a modifier other than Shift; Super+arrow
+  on a maximized window no longer saves the maximized size as its own.
+- Nero Notes: the × on a board card shows *Deleted · Undo* for 8 seconds;
+  pictures follow their EXIF rotation; closing the key prompt no longer makes
+  the service restart in a loop.
+- Keep-on-screen leaves windows alone while Nero Tiling is placing them.
+- Layout restore matches windows better when an app has several of them.
+- KDE: fixes in nero-session, prompts, tiling and app start-up at login.
 
-[Release notes 0.2.39](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.39) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
+[Release notes 0.2.40](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.40) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
 
 ---
 
@@ -286,7 +287,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.39.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.40.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
