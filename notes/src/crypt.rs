@@ -13,8 +13,8 @@
 //! The recovery code (`nero-notes recovery-code`) is the same key written out; with it
 //! the data can be opened again if the keyring entry is ever lost (`restore-key`).
 
-use chacha20poly1305::aead::{Aead, AeadInPlace, KeyInit, Payload};
-use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
+use chacha20poly1305::aead::{Aead, AeadInOut, KeyInit, Payload};
+use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
@@ -91,8 +91,8 @@ fn seal_v2(key: &[u8; 32], label: &str, plain: &[u8]) -> io::Result<Vec<u8>> {
     out.extend_from_slice(MAGIC2);
     out.extend_from_slice(&nonce);
     out.extend_from_slice(plain);
-    let tag = XChaCha20Poly1305::new(Key::from_slice(key))
-        .encrypt_in_place_detached(XNonce::from_slice(&nonce), &aad, &mut out[head..])
+    let tag = XChaCha20Poly1305::new(key.into())
+        .encrypt_inout_detached((&nonce).into(), &aad, (&mut out[head..]).into())
         .map_err(|_| io::Error::other("encryption failed"))?;
     out.extend_from_slice(&tag);
     Ok(out)
@@ -114,8 +114,11 @@ pub(crate) fn open_any(
         }
         let (nonce, ct) = bytes[MAGIC2.len()..].split_at(24);
         let aad = aad_for(label);
-        return XChaCha20Poly1305::new(Key::from_slice(key))
-            .decrypt(XNonce::from_slice(nonce), Payload { msg: ct, aad: &aad })
+        return XChaCha20Poly1305::new(key.into())
+            .decrypt(
+                nonce.try_into().expect("24-byte nonce"),
+                Payload { msg: ct, aad: &aad },
+            )
             .map(Zeroizing::new)
             .map_err(|_| {
                 io::Error::new(
@@ -159,10 +162,10 @@ fn open_in_place(key: &[u8; 32], label: &str, bytes: Vec<u8>) -> io::Result<Zero
     }
     let mut buf = Zeroizing::new(bytes);
     let end = buf.len() - 16;
-    let nonce = *XNonce::from_slice(&buf[MAGIC2.len()..head]);
-    let tag = *chacha20poly1305::Tag::from_slice(&buf[end..]);
-    XChaCha20Poly1305::new(Key::from_slice(key))
-        .decrypt_in_place_detached(&nonce, &aad_for(label), &mut buf[head..end], &tag)
+    let nonce = XNonce::try_from(&buf[MAGIC2.len()..head]).expect("24-byte nonce");
+    let tag = chacha20poly1305::Tag::try_from(&buf[end..]).expect("16-byte tag");
+    XChaCha20Poly1305::new(key.into())
+        .decrypt_inout_detached(&nonce, &aad_for(label), (&mut buf[head..end]).into(), &tag)
         .map_err(|_| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -191,9 +194,9 @@ fn random<const N: usize>() -> io::Result<[u8; N]> {
 
 fn seal_with(key: &[u8; 32], plain: &[u8]) -> io::Result<Vec<u8>> {
     let nonce = random::<24>()?;
-    let ct = XChaCha20Poly1305::new(Key::from_slice(key))
+    let ct = XChaCha20Poly1305::new(key.into())
         .encrypt(
-            XNonce::from_slice(&nonce),
+            (&nonce).into(),
             Payload {
                 msg: plain,
                 aad: AAD,
@@ -215,8 +218,11 @@ fn open_with(key: &[u8; 32], bytes: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
         ));
     }
     let (nonce, ct) = bytes[MAGIC.len()..].split_at(24);
-    XChaCha20Poly1305::new(Key::from_slice(key))
-        .decrypt(XNonce::from_slice(nonce), Payload { msg: ct, aad: AAD })
+    XChaCha20Poly1305::new(key.into())
+        .decrypt(
+            nonce.try_into().expect("24-byte nonce"),
+            Payload { msg: ct, aad: AAD },
+        )
         .map(Zeroizing::new)
         .map_err(|_| {
             io::Error::new(
@@ -855,6 +861,36 @@ mod tests {
             "v1 refused"
         );
         assert!(open_in_place(&k, "x", b"PLNENC2\nshort".to_vec()).is_err());
+    }
+
+    #[test]
+    fn files_sealed_by_0_2_42_still_open() {
+        // sealed by the v0.2.42 build (chacha20poly1305 0.10): a crate bump must not lock notes out
+        let hex = |s: &str| -> Vec<u8> {
+            (0..s.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+                .collect()
+        };
+        let k = [3u8; 32];
+        let v2 = hex(
+            "504c4e454e43320a494c7fe060cc51bbd86d4e15488a1e29e95db9ba8c575409c30132b9fec1e727c525bf71ad98466ced647875a08afcb74cc39cec68c595cd",
+        );
+        let v1 = hex(
+            "504c4e454e43310a1f52c9b4e79a160965345cf5ac1f354e4a037f75b18d4b6f32663a5c5c0c8f4fa952f95c7705bab02d33e25b9c09278b2a23c0c8b0061910",
+        );
+        let want: &[u8] = b"sealed by 0.2.42";
+        assert_eq!(
+            open_any(&k, "notes/kat.json", &v2, false)
+                .unwrap()
+                .as_slice(),
+            want
+        );
+        assert_eq!(
+            open_in_place(&k, "notes/kat.json", v2).unwrap().as_slice(),
+            want
+        );
+        assert_eq!(open_with(&k, &v1).unwrap().as_slice(), want);
     }
 
     #[test]
