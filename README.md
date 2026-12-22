@@ -168,6 +168,11 @@ even a scroll speed setting because GNOME still doesn't have one. The scroll spe
 a plugin that stays after Workspaces is turned off or removed: set it back to 100 %
 first.
 
+Dash to Panel's window peek (the pointer resting on a preview) works for the
+windows on screen. A window on a hidden workspace still shows in its preview but
+gets no peek: peeking it flipped workspaces under you and left other windows
+see-through.
+
 Your monitors are independent. They should act like it.
 
 ### 5. taskbar

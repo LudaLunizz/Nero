@@ -68,6 +68,7 @@ export default class NeroWorkspaces extends Extension {
         this._nextId = 1;
         this._winReg = new Registry({tag: 'nero-workspaces'}); // the signals of every tracked window
         this._panelSignals = [];
+        this._peekHooks = []; // Dash to Panel preview menus whose peek is wrapped
         this._reg = new Registry({tag: 'nero-workspaces', later: {add: laterAdd, remove: laterRemove}});
         this._moving = 0;
         this._saveId = 0;
@@ -381,6 +382,10 @@ export default class NeroWorkspaces extends Extension {
     }
 
     _move(w, real) {
+        // A Dash to Panel peek gives the opacity back to the windows on the peeked
+        // window's workspace: end it while the dimmed ones are all still there.
+        for (const p of global.dashToPanel?.panels ?? [])
+            p.taskbar?.previewMenu?.endPeekHere?.();
         this._moving++;
         try {
             w.change_workspace_by_index(real, /* append = */ false);
@@ -575,6 +580,20 @@ export default class NeroWorkspaces extends Extension {
             return;
         this._dtp = dtp;
         this._dtpCreatedId = dtp.connect('panels-created', () => this._hookPanels());
+        // Dash to Panel's window peek (the pointer resting on a preview) dims the
+        // other windows, and for a window on another workspace it first switches
+        // GNOME's workspace. Here that is a parked window: the switch makes
+        // _onActiveChanged move a monitor's windows (even another monitor's), and
+        // the peek then gives the opacity back to the wrong windows, leaving some
+        // see-through. So a parked window gets no peek (its preview still shows it).
+        for (const menu of (dtp.panels ?? []).map(p => p.taskbar?.previewMenu)) {
+            if (typeof menu?._peek !== 'function' || typeof menu.endPeekHere !== 'function')
+                continue;
+            const peek = menu._peek;
+            const mine = w => (w?.get_workspace()?.index() === VISIBLE ? peek.call(menu, w) : menu.endPeekHere());
+            menu._peek = mine;
+            this._peekHooks.push({menu, mine});
+        }
         if (!this._settings.get_boolean('take-over-panel-scroll'))
             return;
         // Dash to Panel's own panel scroll switches all monitors: hand it to us
@@ -615,6 +634,11 @@ export default class NeroWorkspaces extends Extension {
     }
 
     _unhookPanels() {
+        for (const {menu, mine} of this._peekHooks) {
+            if (menu._peek === mine)
+                delete menu._peek; // Dash to Panel's own again
+        }
+        this._peekHooks = [];
         for (const {actor, ids} of this._panelSignals)
             ids.forEach(id => actor.disconnect(id));
         this._panelSignals = [];
