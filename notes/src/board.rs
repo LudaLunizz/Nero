@@ -1719,7 +1719,7 @@ impl BoardApp {
                 }
                 egui::Event::PasteImage(img) => {
                     let raw: Vec<u8> = img
-                        .pixels
+                        .pixels()
                         .iter()
                         .flat_map(|c| c.to_srgba_unmultiplied())
                         .collect();
@@ -3152,7 +3152,7 @@ fn shape_text_rect(r: Rect, look: Look) -> Rect {
 /// The part `r` (in pixels) of screenshot `img`, as a picture; None when nothing of it
 /// is on the screenshot.
 fn crop(img: &egui::ColorImage, r: Rect) -> Option<image::RgbaImage> {
-    let [w, h] = img.size;
+    let [w, h] = img.resolution();
     let (x0, y0) = (r.min.x.max(0.0) as usize, r.min.y.max(0.0) as usize);
     let (x1, y1) = (
         (r.max.x.ceil() as usize).min(w),
@@ -3163,7 +3163,7 @@ fn crop(img: &egui::ColorImage, r: Rect) -> Option<image::RgbaImage> {
     }
     let mut out = image::RgbaImage::new((x1 - x0) as u32, (y1 - y0) as u32);
     for (x, y, p) in out.enumerate_pixels_mut() {
-        let c = img.pixels[(y0 + y as usize) * w + x0 + x as usize];
+        let c = img.pixels()[(y0 + y as usize) * w + x0 + x as usize];
         *p = image::Rgba(c.to_srgba_unmultiplied());
     }
     Some(out)
@@ -3740,7 +3740,7 @@ mod tests {
     #[test]
     fn the_drawing_is_cut_out_of_the_screenshot() {
         let mut img = egui::ColorImage::filled([4, 3], Color32::BLACK);
-        img.pixels[4 + 2] = Color32::RED; // x 2, y 1
+        img.pixels_mut()[4 + 2] = Color32::RED; // x 2, y 1
         let c = crop(
             &img,
             Rect::from_min_max(Pos2::new(1.0, 1.0), Pos2::new(3.0, 9.0)),
