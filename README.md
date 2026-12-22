@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0242"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0243"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -35,16 +35,18 @@ inside the shell with zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.42
+## What's new in 0.2.43
 
-**Windows no longer stay see-through** (#218, PR #219).
+**Newer libraries under nero-notes, nero-mcp and nero-session** (PR #216).
 
-- With Dash to Panel's window peek on (the pointer resting on a taskbar
-  preview), Nero Workspaces could leave windows see-through after you picked
-  another app. A window on a hidden workspace now gets no peek (its preview
-  still shows it), so every window comes back to full opacity.
+- nero-notes builds on egui 0.38 and chacha20poly1305 0.11, with newer dirs,
+  x11rb, getrandom and skrifa. The notes file format is the same: notes saved
+  by 0.2.42 open as before. Board menus are a touch taller.
+- nero-mcp and nero-session (KDE) use zbus 6.7.
+- The GNOME extensions are the same as in 0.2.42 apart from the core build
+  number.
 
-[Release notes 0.2.42](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.42) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
+[Release notes 0.2.43](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.43) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
 
 ---
 
@@ -296,7 +298,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.42.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.43.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
