@@ -121,6 +121,10 @@ pub struct Item {
     /// Its own spot while the board is sorted by date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub free: Option<[f32; 2]>,
+    /// The group it is in (Ctrl+click): Ctrl+drag moves the group, Sort and Finish keep
+    /// it together. The number picks its colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<usize>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -188,6 +192,30 @@ const PALETTE: [[u8; 3]; 12] = [
     [90, 90, 90],
     [30, 30, 30],
 ];
+
+/// The groups' colours, in the order new groups get them: no blue (the selection's).
+// shortcut: group 9 on repeats group 1's colour; add colours if boards get more groups
+const GROUP_COLORS: [[u8; 3]; 8] = [
+    [255, 152, 0],
+    [76, 217, 100],
+    [255, 64, 160],
+    [255, 221, 0],
+    [0, 209, 209],
+    [179, 102, 255],
+    [255, 69, 58],
+    [235, 235, 235],
+];
+
+fn group_color(g: usize) -> [u8; 3] {
+    GROUP_COLORS[g % GROUP_COLORS.len()]
+}
+
+/// The number a new group gets: the lowest one no item has (so colours come back).
+fn free_group(items: &[Item]) -> usize {
+    (0..=items.len())
+        .find(|g| !items.iter().any(|it| it.group == Some(*g)))
+        .unwrap_or_default()
+}
 
 pub fn board_path() -> PathBuf {
     store::data_dir().join("board.json")
@@ -663,6 +691,9 @@ struct BoardApp {
     band: Option<(usize, Pos2)>,
     /// What the last square caught (column, item ids), outlined until the next click.
     picked: Option<(usize, Vec<String>)>,
+    /// The group Ctrl+clicks put cards in (column, group, made by Ctrl+clicks): one made
+    /// by Ctrl+clicks is done when Ctrl is let go; one picked by a click on its card stays.
+    grouping: Option<(usize, usize, bool)>,
     /// Where the canvas menu was opened.
     menu_at: Pos2,
     /// The text selection last put on the clipboard (card, chars): copied once.
@@ -832,16 +863,28 @@ fn column_name(topics: &[(String, String, bool)], n: usize) -> String {
 }
 
 /// Sorted by date (undated last): left to right in rows, or (`down`) top to bottom in
-/// one column. Shapes keep their spot: they belong to their drawing.
+/// one column. A group comes whole where its first card falls, its cards by date.
+/// Shapes keep their spot: they belong to their drawing.
 fn lay_out_by_date(items: &mut [Item], down: bool) {
     const ROW: f32 = 2000.0;
     const GAP: f32 = 30.0;
     let mut order: Vec<usize> = (0..items.len())
         .filter(|&i| !matches!(items[i].what, What::Shape { .. }))
         .collect();
-    order.sort_by(|&a, &b| {
-        let k = |i: usize| (items[i].date.is_empty(), &items[i].date, &items[i].id);
-        k(a).cmp(&k(b))
+    let key = |i: usize| (items[i].date.is_empty(), &items[i].date, &items[i].id);
+    let first = |g| {
+        (0..items.len())
+            .filter(|&j| items[j].group == Some(g))
+            .map(key)
+            .min()
+    };
+    order.sort_by_cached_key(|&i| {
+        let k = key(i);
+        (
+            items[i].group.and_then(first).unwrap_or(k),
+            items[i].group,
+            k,
+        )
     });
     let (mut x, mut y, mut row_h) = (0.0_f32, 0.0_f32, 0.0_f32);
     for i in order {
@@ -872,7 +915,8 @@ fn esc(s: &str) -> String {
 /// Write board `b` (its files in `dir`) by date to `out`: `<name>.html` and its
 /// pictures and files in `out/files/`. The html path.
 /// The board's shapes go in as `drawing`, one picture where the first of them falls by
-/// date; without it, their text.
+/// date; without it, their text. A group comes whole, in a box of its colour, where its
+/// first item falls.
 fn export_html(
     dir: &Path,
     b: &Board,
@@ -882,7 +926,21 @@ fn export_html(
     let files = out.join("files");
     std::fs::create_dir_all(&files)?;
     let mut items: Vec<&Item> = b.items.iter().collect();
-    items.sort_by(|a, b| (a.date.is_empty(), &a.date).cmp(&(b.date.is_empty(), &b.date)));
+    let key = |it: &Item| (it.date.is_empty(), it.date.clone());
+    let first = |g: usize| {
+        b.items
+            .iter()
+            .filter(|it| it.group == Some(g))
+            .map(key)
+            .min()
+    };
+    items.sort_by_cached_key(|it| {
+        (
+            it.group.and_then(first).unwrap_or_else(|| key(it)),
+            it.group,
+            key(it),
+        )
+    });
     let name = if b.name.is_empty() { "Board" } else { &b.name };
     let dates: Vec<&str> = items
         .iter()
@@ -904,7 +962,20 @@ fn export_html(
         now = dated::now(),
     );
     let mut drawn = false;
+    let mut in_group = None;
     for (k, it) in items.iter().enumerate() {
+        if it.group != in_group {
+            if in_group.is_some() {
+                h += "</div>\n";
+            }
+            if let Some(g) = it.group {
+                let [r, gr, bl] = group_color(g);
+                h += &format!(
+                    "<div class=\"box\" style=\"border-left: 3pt solid #{r:02x}{gr:02x}{bl:02x}; padding-left: 8pt\">\n"
+                );
+            }
+            in_group = it.group;
+        }
         if matches!(it.what, What::Shape { .. }) && drawing.is_some() && drawn {
             continue;
         }
@@ -973,6 +1044,9 @@ fn export_html(
                 );
             }
         }
+    }
+    if in_group.is_some() {
+        h += "</div>\n";
     }
     h += "</body></html>\n";
     let path = out.join(format!("{}.html", name.replace('/', "_")));
@@ -1053,6 +1127,7 @@ impl BoardApp {
             export: None,
             band: None,
             picked: None,
+            grouping: None,
             menu_at: Pos2::ZERO,
             selected: None,
             undo: None,
@@ -1146,6 +1221,8 @@ impl BoardApp {
             topic: folder,
             view: None,
         };
+        // its group numbers were the other board's
+        self.grouping = None;
         self.forget_unshown();
         self.save_now();
     }
@@ -1257,6 +1334,29 @@ impl BoardApp {
     fn show_all(&mut self) {
         self.cur().view = None;
         self.board.panes[self.at].view = None;
+    }
+
+    /// A click on card `i`. With Ctrl: a card in a group leaves it; another joins the
+    /// group being made, or starts a new one (a colour of its own). Without: its group
+    /// is the one Ctrl+clicks add to next (none: the next Ctrl+click starts a new one).
+    fn group_click(&mut self, i: usize, ctrl: bool) {
+        let at = self.at;
+        let making = self.grouping.filter(|g| g.0 == at).map(|g| g.1);
+        let b = self.cur();
+        if !ctrl {
+            self.grouping = b.items[i].group.map(|g| (at, g, false));
+            return;
+        }
+        if b.items[i].group.take().is_none() {
+            let g = making.unwrap_or_else(|| free_group(&b.items));
+            b.items[i].group = Some(g);
+            self.grouping = Some((at, g, true));
+        }
+        // laid out by date: the group comes together at once
+        let b = self.cur();
+        if b.sorted {
+            lay_out_by_date(&mut b.items, b.sort_down);
+        }
     }
 
     /// Finish: the board by date as HTML, then the PDF from it in the background. A
@@ -1607,6 +1707,7 @@ impl BoardApp {
             date_from: from.to_owned(),
             // added while sorted: back where it was dropped when the sort is turned off
             free: b.sorted.then_some(pos),
+            group: None,
         });
         if b.sorted {
             lay_out_by_date(&mut b.items, b.sort_down);
@@ -1868,7 +1969,7 @@ impl BoardApp {
                             ui.put(
                                 rest,
                                 egui::Label::new(
-                                    RichText::new("click: paste there · Ctrl+V or drop: pictures, files, links, text · double-click: text card · select text or Shift+drag: copy · right-click: menu · drag: pan · wheel: scroll · Ctrl+wheel: zoom")
+                                    RichText::new("click: paste there · Ctrl+V or drop: pictures, files, links, text · double-click: text card · select text or Shift+drag: copy · Ctrl+click cards: a group, Ctrl+drag moves it · right-click: menu · drag: pan · wheel: scroll · Ctrl+wheel: zoom")
                                         .small()
                                         .color(Color32::from_gray(150)),
                                 )
@@ -2092,6 +2193,8 @@ impl BoardApp {
                     if !bare {
                         grid(ui, to_scene(outer.min), to_scene(outer.max));
                     }
+                    // marks as wide on screen at every zoom
+                    let px = from_global.map_or(1.0, |t| t.scaling);
                     // only the cards in view (and one held by the mouse) are laid out and drawn
                     let seen = ui.clip_rect().expand(40.0);
                     let mut redated = false;
@@ -2105,6 +2208,22 @@ impl BoardApp {
                         {
                             continue;
                         }
+                        // its group's colour around it; the group Ctrl+clicks add to: thicker
+                        if let Some(g) = it.group
+                            && !bare
+                        {
+                            let [cr, cg, cb] = group_color(g);
+                            let next = self.grouping.is_some_and(|x| x.0 == self.at && x.1 == g);
+                            ui.painter().rect_stroke(
+                                r,
+                                CornerRadius::same(4),
+                                Stroke::new(
+                                    if next { 5.0 } else { 3.0 } * px,
+                                    Color32::from_rgb(cr, cg, cb),
+                                ),
+                                egui::StrokeKind::Outside,
+                            );
+                        }
                         match self.item_ui(ui, i) {
                             ItemAct::None => {}
                             ItemAct::Delete => deleted = Some(i),
@@ -2116,8 +2235,7 @@ impl BoardApp {
                         let b = self.cur();
                         lay_out_by_date(&mut b.items, b.sort_down);
                     }
-                    // the square and what it caught, as wide on screen at every zoom
-                    let px = from_global.map_or(1.0, |t| t.scaling);
+                    // the square and what it caught
                     let blue = Color32::from_rgb(90, 160, 255);
                     if let Some((col, ids)) = &self.picked
                         && *col == self.at
@@ -2199,11 +2317,28 @@ impl BoardApp {
                         Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size)).contains(p)
                     })
                 };
-                if resp.response.clicked() && !self.pressed_typing && !on_item(self.drop_at) {
+                // Ctrl: a click meant for a card (a group) never pastes
+                let ctrl = ui.input(|i| i.modifiers.command);
+                if resp.response.clicked()
+                    && !ctrl
+                    && !self.pressed_typing
+                    && !on_item(self.drop_at)
+                {
                     self.click_at = Some((Instant::now(), self.drop_at, self.at));
                 }
                 if resp.response.clicked() {
                     self.draw.picked = None;
+                    // a card body that takes no clicks (a picture) groups as its bar does
+                    let p = self.drop_at;
+                    let hit = self.cur_ref().items.iter().rposition(|it| {
+                        !matches!(it.what, What::Shape { .. })
+                            && Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size))
+                                .contains(p)
+                    });
+                    match hit {
+                        Some(i) => self.group_click(i, ctrl),
+                        None => self.grouping = None,
+                    }
                 }
                 if resp.response.double_clicked() {
                     self.click_at = None;
@@ -2350,13 +2485,27 @@ impl BoardApp {
         );
 
         let drag = ui.interact(bar, id.with("bar"), Sense::click_and_drag());
+        let ctrl = ui.input(|i| i.modifiers.command);
+        // Ctrl held as the drag starts: the card's whole group goes along
+        let whole = id.with("whole");
+        if drag.drag_started() {
+            ui.data_mut(|m| m.insert_temp(whole, ctrl && it.group.is_some()));
+        }
         if drag.drag_started() || drag.clicked() {
             act = ItemAct::Front;
         }
+        let mut moved = None;
         if drag.dragged() {
             let d = drag.drag_delta();
-            it.pos = [it.pos[0] + d.x, it.pos[1] + d.y];
+            if ui.data(|m| m.get_temp::<bool>(whole)).unwrap_or(false) {
+                moved = it.group.map(|g| (g, d));
+            } else {
+                it.pos = [it.pos[0] + d.x, it.pos[1] + d.y];
+            }
         }
+        // a click on the bar, with Ctrl or not; a Ctrl+click on its date, text or link
+        // too: Ctrl+click anywhere on the card groups it
+        let mut group_hit = drag.clicked().then_some(ctrl);
         drag.on_hover_cursor(egui::CursorIcon::Grab);
         let x = Rect::from_min_size(Pos2::new(bar.max.x - BAR, bar.min.y), Vec2::splat(BAR));
         if ui
@@ -2394,6 +2543,10 @@ impl BoardApp {
             let d = d.on_hover_text(format!(
                 "Date from: {from} · click to change (YYYY-MM-DD HH:MM)"
             ));
+            if d.clicked() && ctrl {
+                d.surrender_focus();
+                group_hit = Some(true);
+            }
             let was = id.with("date-was");
             if d.gained_focus() {
                 let old = (it.date.clone(), it.date_from.clone());
@@ -2456,6 +2609,10 @@ impl BoardApp {
                 if focus {
                     t.request_focus();
                 }
+                if t.clicked() && ctrl {
+                    t.surrender_focus();
+                    group_hit = Some(true);
+                }
                 if let Some(r) = kept
                     && t.hovered()
                 {
@@ -2501,7 +2658,11 @@ impl BoardApp {
                     .on_hover_text("Open")
                     .clicked()
                 {
-                    failed = open(url).err();
+                    if ctrl {
+                        group_hit = Some(true);
+                    } else {
+                        failed = open(url).err();
+                    }
                 }
             }
             What::File { name } => {
@@ -2521,7 +2682,11 @@ impl BoardApp {
                     .on_hover_text("Open the copy")
                     .clicked()
                 {
-                    failed = open_copy(&file_path(&dir, &it.id), name).err();
+                    if ctrl {
+                        group_hit = Some(true);
+                    } else {
+                        failed = open_copy(&file_path(&dir, &it.id), name).err();
+                    }
                 }
             }
             What::Image => match tex {
@@ -2537,6 +2702,14 @@ impl BoardApp {
         }
 
         grip(ui, it, id);
+        if let Some((g, d)) = moved {
+            for x in self.cur().items.iter_mut().filter(|x| x.group == Some(g)) {
+                x.pos = [x.pos[0] + d.x, x.pos[1] + d.y];
+            }
+        }
+        if let Some(ctrl) = group_hit {
+            self.group_click(i, ctrl);
+        }
         if let Some(k) = new_sel {
             self.selected = k;
         }
@@ -3343,6 +3516,10 @@ impl eframe::App for BoardApp {
             std::process::exit(0);
         }
         self.track_window(&ctx);
+        // a group made by Ctrl+clicks is done once Ctrl is let go: the next is a new one
+        if self.grouping.is_some_and(|g| g.2) && !ctx.input(|i| i.modifiers.command) {
+            self.grouping = None;
+        }
         self.take_input(&ctx);
         self.take_pictures(&ctx);
         // a board or topic file found damaged (at start or on opening a topic)
@@ -3549,6 +3726,7 @@ mod tests {
                     date: "2026-12-17 14:05".into(),
                     date_from: "header".into(),
                     free: Some([7.0, 8.0]),
+                    group: Some(3),
                 },
                 Item {
                     id: "b".into(),
@@ -3558,6 +3736,7 @@ mod tests {
                     date: String::new(),
                     date_from: String::new(),
                     free: None,
+                    group: None,
                 },
                 Item {
                     id: "c".into(),
@@ -3569,6 +3748,7 @@ mod tests {
                     date: "2025-01-01 00:00".into(),
                     date_from: "pasted".into(),
                     free: None,
+                    group: None,
                 },
                 Item {
                     id: "d".into(),
@@ -3580,6 +3760,7 @@ mod tests {
                     date: String::new(),
                     date_from: String::new(),
                     free: None,
+                    group: None,
                 },
                 Item {
                     what: shape("start", Look::Pill),
@@ -3807,6 +3988,7 @@ mod tests {
             date: date.into(),
             date_from: "header".into(),
             free: None,
+            group: None,
         }
     }
 
@@ -3830,6 +4012,81 @@ mod tests {
         assert_eq!(at(&v, "mid"), [0.0, 130.0]);
         assert_eq!(at(&v, "late"), [0.0, 260.0]);
         assert_eq!(at(&v, "none"), [0.0, 390.0]);
+    }
+
+    fn grouped(id: &str, date: &str, g: usize) -> Item {
+        Item {
+            group: Some(g),
+            ..item(id, date, 100.0)
+        }
+    }
+
+    #[test]
+    fn a_group_is_sorted_whole_where_its_first_card_falls() {
+        let mut v = vec![
+            item("lone", "2025-01-01 00:00", 100.0),
+            grouped("g-late", "2026-01-01 00:00", 1),
+            grouped("g-first", "2020-01-01 00:00", 1),
+            item("last", "2027-01-01 00:00", 100.0),
+        ];
+        lay_out_by_date(&mut v, false);
+        let at = |v: &[Item], id: &str| v.iter().find(|i| i.id == id).unwrap().pos;
+        // the whole group first (its first card is the oldest), its cards by date
+        assert_eq!(at(&v, "g-first"), [0.0, 0.0]);
+        assert_eq!(at(&v, "g-late"), [130.0, 0.0]);
+        assert_eq!(at(&v, "lone"), [260.0, 0.0]);
+        assert_eq!(at(&v, "last"), [390.0, 0.0]);
+        lay_out_by_date(&mut v, true);
+        assert_eq!(at(&v, "g-late"), [0.0, 130.0]);
+        assert_eq!(at(&v, "lone"), [0.0, 260.0]);
+    }
+
+    #[test]
+    fn a_new_group_gets_the_lowest_free_number_and_its_own_colour() {
+        let g = |n: Option<usize>| Item {
+            group: n,
+            ..item("x", "", 10.0)
+        };
+        assert_eq!(free_group(&[]), 0);
+        assert_eq!(free_group(&[g(Some(0)), g(Some(2)), g(None)]), 1);
+        let mut colours: Vec<_> = (0..GROUP_COLORS.len()).map(group_color).collect();
+        colours.sort();
+        colours.dedup();
+        assert_eq!(colours.len(), GROUP_COLORS.len());
+    }
+
+    #[test]
+    fn finish_keeps_a_group_together_in_its_colour() {
+        let out = std::env::temp_dir().join(format!("nero-board-group-{}", uuid::Uuid::new_v4()));
+        let b = Board {
+            name: "Groups".into(),
+            items: vec![
+                item("a", "2024-01-01 09:00", 100.0),
+                grouped("g2", "2026-01-01 00:00", 2),
+                item("b", "2025-01-01 09:00", 100.0),
+                grouped("g1", "2024-06-01 00:00", 2),
+                item("c", "2027-01-01 09:00", 100.0),
+            ],
+            ..Default::default()
+        };
+        let html = export_html(Path::new("/nonexistent"), &b, &out, None).unwrap();
+        let h = std::fs::read_to_string(&html).unwrap();
+        std::fs::remove_dir_all(&out).unwrap();
+        let at = |id: &str| h.find(&format!("&lt;{id}&gt;")).unwrap();
+        // the whole group where its first card falls by date, its cards by date
+        assert!(
+            at("a") < at("g1") && at("g1") < at("g2") && at("g2") < at("b") && at("b") < at("c")
+        );
+        let [r, g, bl] = group_color(2);
+        let open = h
+            .find(&format!("border-left: 3pt solid #{r:02x}{g:02x}{bl:02x}"))
+            .unwrap();
+        assert!(at("a") < open && open < at("g1"));
+        assert_eq!(h.matches("<div class=\"box\"").count(), 1, "one box: {h}");
+        assert!(
+            h[at("g2")..at("b")].contains("</div>"),
+            "the box ends with the group"
+        );
     }
 
     #[test]

@@ -240,6 +240,15 @@ topic of its own (*Column 2*, … — *✏ Rename…* in the topic list names it
 put there is saved and finished into a PDF apart; one that is still empty is removed
 with its part. A narrow part folds its buttons into a *…* menu.
 
+*Groups*: Ctrl+click cards (anywhere on them) to put them in a group, as with the
+notes; each group has its own colour around its cards. The Ctrl+clicks you make while
+holding Ctrl are one group: let go and Ctrl+click again for the next one. To add to a
+group later, click one of its cards first (its line gets thicker), then Ctrl+click.
+Ctrl+click a card in a group to take it out. Ctrl + drag a card's bar moves its whole
+group; a plain drag moves the card alone. *By date* and *Finish: PDF* keep a group
+together where its first card falls by date, its cards by date: side by side on the
+board, in the PDF as one block with a bar in its colour.
+
 *✏ Draw* opens the drawing panel at the left: click a shape (rounded box, pill, box,
 outline, ellipse) to add it, write in it right away (double-click to write again),
 drag it to move it and its corner to resize it. Pick a colour (or any colour), one of
