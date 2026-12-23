@@ -22,6 +22,10 @@
   <a href="#license"><b>License</b></a>
 </p>
 
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/LudaLunizz/Nero/main/docs/tiling-dark.gif"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/LudaLunizz/Nero/main/docs/tiling-light.gif"><img src="https://raw.githubusercontent.com/LudaLunizz/Nero/main/docs/tiling-dark.gif" width="860" alt="Nero Tiling on GNOME: Calculator, Characters and Clocks are Ctrl+dragged one by one into the three columns of a layout; each drop shows the tile it will fill, and the other windows stay where they are"></picture>
+</p>
+
 Windows open half off-screen. You tile something and the rest of your layout
 explodes. You reboot and spend two minutes dragging everything back where it was.
 Your second monitor doesn't get its own workspaces. Your third monitor is basically
