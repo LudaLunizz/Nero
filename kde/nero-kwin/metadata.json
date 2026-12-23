@@ -3,7 +3,7 @@
     "Id": "nero",
     "Name": "Nero",
     "Description": "Nero for KDE Plasma: new windows fit their screen, password prompts on a chosen screen, top-edge hold. Part of Nero, MIT.",
-    "Version": "0.2.44",
+    "Version": "0.2.45",
     "License": "MIT",
     "Authors": [{ "Name": "LudaLunizz" }],
     "Website": "https://github.com/LudaLunizz/Nero",

@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0244"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0245"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -35,18 +35,22 @@ inside the shell with zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.44
+## What's new in 0.2.45
 
-**The taskbar's system monitor no longer shows your Claude usage** (#222, PR #223).
+**Group cards on the notes board** (#227, PR #228).
 
-- `nero sysmon` no longer reads the Claude Code login or calls
-  `api.anthropic.com`. The two usage bars, the reset times and the usage part
-  of the dropdown are gone, and so is `nero sysmon refresh`. Network, RAM, CPU
-  and GPU stay as they were.
-- The GNOME extensions are the same as in 0.2.43 apart from the core build
+- Ctrl+click cards to put them in a group; each group gets its own colour.
+  One Ctrl press makes one group, and a plain click on a member picks its
+  group for the next Ctrl+clicks.
+- Ctrl+drag a card's bar moves the whole group; a plain drag moves one card.
+- By date and Finish keep a group together; in the PDF a group is one block
+  with a coloured bar.
+- Boards saved by 0.2.44 open as before. An older nero-notes drops the groups
+  when it saves the board.
+- The GNOME extensions are the same as in 0.2.44 apart from the core build
   number.
 
-[Release notes 0.2.44](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.44) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
+[Release notes 0.2.45](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.45) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
 
 ---
 
@@ -305,7 +309,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.44.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.45.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
