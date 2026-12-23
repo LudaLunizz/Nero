@@ -13,6 +13,7 @@ macro_rules! elog {
 mod board;
 mod crypt;
 mod dated;
+mod history;
 mod import;
 mod notes;
 mod quit;

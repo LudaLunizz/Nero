@@ -442,6 +442,8 @@ struct NoteApp {
     hide_seen: Option<std::time::SystemTime>,
     /// Fading in (false) or out before closing (true), since when.
     fade: Option<(bool, Instant)>,
+    /// Steps back and forward through the text and colour.
+    history: crate::history::History<(String, usize)>,
 }
 
 impl NoteApp {
@@ -453,6 +455,7 @@ impl NoteApp {
             // lint-allow(swallowed-error): no settings file means full opacity, as documented
             .ok();
         let opacity = store::read_note_opacity().unwrap_or(1.0);
+        let history = crate::history::History::new(&(note.text.clone(), note.color));
         Self {
             saved: note.clone(),
             note,
@@ -477,6 +480,7 @@ impl NoteApp {
             reopening: None,
             hide_seen,
             fade: Some((false, Instant::now())),
+            history,
         }
     }
 
@@ -611,6 +615,27 @@ impl NoteApp {
                 self.dirty_since = Some(Instant::now() + Duration::from_secs(5));
                 false
             }
+        }
+    }
+
+    /// Ctrl+Z / Ctrl+Shift+Z: the text and colour a step back or forward; else note
+    /// a step once the note has been still a moment.
+    fn steps(&mut self, ctx: &egui::Context) {
+        let now = (self.note.text.clone(), self.note.color);
+        // before the text field takes this frame's input
+        if crate::history::new_action(ctx) {
+            self.history.commit(&now);
+        }
+        let to = match crate::history::take_key(ctx) {
+            Some(false) => self.history.undo(&now),
+            Some(true) => self.history.redo(&now),
+            None => None,
+        };
+        if let Some((text, color)) = to {
+            self.note.text = text;
+            self.note.color = color;
+        } else if self.history.track(&now, false) {
+            ctx.request_repaint_after(Duration::from_millis(1100));
         }
     }
 
@@ -991,6 +1016,7 @@ impl eframe::App for NoteApp {
         self.follow_hide_all(&ctx);
         self.apply_fade(ui);
         self.track_window(&ctx);
+        self.steps(&ctx);
 
         // GNOME drops the ABOVE state set before the window appeared, and a request sent
         // while it is still appearing is lost too. Ask again through winit (its request

@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+use crate::history::{self, History};
 use crate::notes::{
     BOARD_HIDE_MARKER, icon, is_open, lock_note, marker_time, remove_lock, self_cmd,
 };
@@ -698,8 +699,14 @@ struct BoardApp {
     menu_at: Pos2,
     /// The text selection last put on the clipboard (card, chars): copied once.
     selected: Option<(egui::Id, usize, usize)>,
-    /// The card its × removed last, until Undo can no longer bring it back.
-    undo: Option<Undo>,
+    /// The board (topic folder, None: main) a card was removed from last, and when: the
+    /// Undo bar shows a while.
+    deleted: Option<(Option<String>, Instant)>,
+    /// Steps back and forward per board in memory (topic folder, None: main).
+    history: HashMap<Option<String>, History<Vec<Item>>>,
+    /// Removed cards with a picture or file (board, folder, card): the file goes once no
+    /// step holds the card.
+    orphans: Vec<(Option<String>, PathBuf, Item)>,
     /// The drawing panel.
     draw: Draw,
     /// A Finish waiting for the picture of its drawing.
@@ -752,16 +759,6 @@ struct Shot {
     /// The shapes on screen, once drawn fitted.
     rect: Option<Rect>,
     got: Option<std::sync::mpsc::Receiver<std::sync::Arc<egui::ColorImage>>>,
-}
-
-/// A removed card: its board (a topic folder, else the main board), its place in the
-/// list, and the folder of its picture or file, which is kept until the undo is over.
-struct Undo {
-    topic: Option<String>,
-    at: usize,
-    item: Item,
-    dir: PathBuf,
-    since: Instant,
 }
 
 /// How long the board offers Undo after a card is removed.
@@ -1130,48 +1127,142 @@ impl BoardApp {
             grouping: None,
             menu_at: Pos2::ZERO,
             selected: None,
-            undo: None,
+            deleted: None,
+            history: HashMap::new(),
+            orphans: Vec::new(),
             draw: Draw::default(),
             shot: None,
         }
     }
 
-    /// The removed card for good: its picture or file goes too.
-    fn forget_undo(&mut self) {
-        let Some(u) = self.undo.take() else {
+    /// Steps are kept only while the board is open: removed cards' files go now.
+    fn forget_history(&mut self) {
+        self.history.clear();
+        self.sweep_orphans();
+    }
+
+    /// The files of removed cards no step holds any more; a card back on its board is
+    /// no orphan. Only with the boards on disk: a crash never leaves a card without file.
+    fn sweep_orphans(&mut self) {
+        if self.dirty() {
             return;
-        };
-        // (removes any file; one that is gone already is fine)
-        match u.item.what {
-            What::Image => {
-                remove_lock(&picture_path(&u.dir, &u.item.id));
-                self.textures.remove(&u.item.id);
+        }
+        let orphans = std::mem::take(&mut self.orphans);
+        for (key, dir, it) in orphans {
+            let has = |items: &Vec<Item>| items.iter().any(|x| x.id == it.id);
+            let board = match &key {
+                None => Some(&self.board),
+                Some(f) => self.open.get(f).map(|t| &t.board),
+            };
+            if board.is_some_and(|b| has(&b.items)) {
+                continue;
             }
-            What::File { .. } => remove_lock(&file_path(&u.dir, &u.item.id)),
-            _ => {}
+            if self.history.get(&key).is_some_and(|h| h.states().any(has)) {
+                self.orphans.push((key, dir, it));
+                continue;
+            }
+            // (one that is gone already is fine)
+            match it.what {
+                What::Image => {
+                    remove_lock(&picture_path(&dir, &it.id));
+                    self.textures.remove(&it.id);
+                }
+                What::File { .. } => remove_lock(&file_path(&dir, &it.id)),
+                _ => {}
+            }
         }
     }
 
-    /// Undo: the removed card back where it was, as it was.
-    fn undo_delete(&mut self) {
-        let Some(u) = self.undo.take() else {
+    /// A card with a file left board `key`: its file waits for `sweep_orphans`.
+    fn orphan(&mut self, key: &Option<String>, it: Item) {
+        if matches!(it.what, What::Image | What::File { .. })
+            && !self
+                .orphans
+                .iter()
+                .any(|(k, _, o)| k == key && o.id == it.id)
+        {
+            let dir = key
+                .as_ref()
+                .map_or_else(store::data_dir, |f| topics_dir().join(f));
+            self.orphans.push((key.clone(), dir, it));
+        }
+    }
+
+    /// Note a step on every board in memory once it has been still a moment.
+    fn track_steps(&mut self, ctx: &egui::Context) {
+        let hold = ctx.input(|i| i.pointer.any_down());
+        let open = &self.open;
+        self.history
+            .retain(|k, _| k.as_ref().is_none_or(|f| open.contains_key(f)));
+        let boards = std::iter::once((None, &self.board))
+            .chain(self.open.iter().map(|(f, t)| (Some(f.clone()), &t.board)));
+        let mut pending = false;
+        for (key, b) in boards {
+            pending |= self
+                .history
+                .entry(key)
+                .or_insert_with(|| History::new(&b.items))
+                .track(&b.items, hold);
+        }
+        if pending {
+            ctx.request_repaint_after(Duration::from_millis(1100));
+        }
+    }
+
+    /// A new action begins: every board's change so far is a step of its own.
+    fn commit_steps(&mut self) {
+        for (key, h) in &mut self.history {
+            let b = match key {
+                None => &self.board,
+                Some(f) => match self.open.get(f) {
+                    Some(t) => &t.board,
+                    None => continue,
+                },
+            };
+            h.commit(&b.items);
+        }
+    }
+
+    /// Board `key` one step back (or forward), saved.
+    fn step(&mut self, key: Option<String>, forward: bool) {
+        let Some(h) = self.history.get_mut(&key) else {
             return;
         };
-        let board = match &u.topic {
+        let board = match &key {
             None => &mut self.board,
             Some(f) => match self.open.get_mut(f) {
                 Some(t) => &mut t.board,
-                None => {
-                    // its topic is no longer in any column: nowhere to put it back
-                    self.info = Some(("Not undone: its topic was closed".into(), Instant::now()));
-                    self.undo = Some(u);
-                    return self.forget_undo();
-                }
+                None => return,
             },
         };
-        let at = u.at.min(board.items.len());
-        board.items.insert(at, u.item);
+        let to = if forward {
+            h.redo(&board.items)
+        } else {
+            h.undo(&board.items)
+        };
+        let Some(to) = to else {
+            self.info = Some((
+                format!("Nothing to {}", if forward { "redo" } else { "undo" }),
+                Instant::now(),
+            ));
+            return;
+        };
+        let gone: Vec<Item> = board
+            .items
+            .iter()
+            .filter(|it| !to.iter().any(|x| x.id == it.id))
+            .cloned()
+            .collect();
+        board.items = to;
+        for it in gone {
+            self.orphan(&key, it);
+        }
+        // their group numbers and picks may name cards no longer there
+        self.grouping = None;
+        self.picked = None;
+        self.deleted = None;
         self.save_now();
+        self.sweep_orphans();
     }
 
     /// The board in column `at`: its topic, else the main board.
@@ -1613,7 +1704,7 @@ impl BoardApp {
         }
         self.board.hidden = hidden;
         if self.save_now() {
-            self.forget_undo();
+            self.forget_history();
             self.closing = true;
             ctx.send_viewport_cmd(ViewportCommand::Close);
         } else {
@@ -1792,6 +1883,9 @@ impl BoardApp {
     /// card stays there.
     fn take_input(&mut self, ctx: &egui::Context) {
         self.at = self.active;
+        if history::new_action(ctx) {
+            self.commit_steps();
+        }
         let typing = ctx.memory(|m| m.focused().is_some());
         let (events, dropped, pressed) = ctx.input(|i| {
             (
@@ -2357,22 +2451,15 @@ impl BoardApp {
                     self.cur().items.push(it);
                 }
                 if let Some(i) = deleted {
-                    let dir = self.dir();
                     let it = self.cur().items.remove(i);
                     // the board without it is on disk before its file goes, so a crash in
                     // between never leaves a "picture missing" card; not saved: it stays
                     if !self.save_now() {
                         self.cur().items.insert(i, it);
                     } else {
-                        // one undo at a time: the card before is gone for good now
-                        self.forget_undo();
-                        self.undo = Some(Undo {
-                            topic: self.board.panes[self.at].topic.clone(),
-                            at: i,
-                            item: it,
-                            dir,
-                            since: Instant::now(),
-                        });
+                        let key = self.board.panes[self.at].topic.clone();
+                        self.orphan(&key, it);
+                        self.deleted = Some((key, Instant::now()));
                     }
                 }
                 // this column's view; the board keeps it too, to open there next time
@@ -3460,8 +3547,8 @@ impl eframe::App for BoardApp {
         if crate::quit::requested() && !self.closing {
             self.track_window(ctx);
             self.save_now();
-            // a close can end in exit() without on_exit: no undo left with a file behind
-            self.forget_undo();
+            // a close can end in exit() without on_exit: no step left with a file behind
+            self.forget_history();
             self.closing = true;
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
@@ -3497,7 +3584,7 @@ impl eframe::App for BoardApp {
         if self.dirty() {
             self.save_now();
         }
-        self.forget_undo();
+        self.forget_history();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -3521,6 +3608,12 @@ impl eframe::App for BoardApp {
             self.grouping = None;
         }
         self.take_input(&ctx);
+        // a card's text field takes Ctrl+Z itself (its own text steps)
+        if ctx.memory(|m| m.focused().is_none())
+            && let Some(forward) = history::take_key(&ctx)
+        {
+            self.step(self.board.panes[self.active].topic.clone(), forward);
+        }
         self.take_pictures(&ctx);
         // a board or topic file found damaged (at start or on opening a topic)
         if let Some(m) = store::take_set_aside() {
@@ -3563,25 +3656,26 @@ impl eframe::App for BoardApp {
             let drawn = std::mem::take(&mut self.drawn);
             self.textures.retain(|id, _| drawn.contains(id));
             self.swept = Instant::now();
+            self.sweep_orphans();
         }
         if self
-            .undo
+            .deleted
             .as_ref()
-            .is_some_and(|u| u.since.elapsed() > UNDO_FOR)
+            .is_some_and(|d| d.1.elapsed() > UNDO_FOR)
         {
-            self.forget_undo();
+            self.deleted = None;
         }
-        if self.undo.is_some() {
+        if let Some((key, _)) = self.deleted.clone() {
             let mut undo = false;
             egui::Panel::bottom("board-undo").show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Deleted ·").color(Color32::from_gray(220)));
-                    undo = ui.link("Undo").clicked();
+                    undo = ui.link("Undo").on_hover_text("Ctrl+Z").clicked();
                 });
             });
             ctx.request_repaint_after(Duration::from_secs(1));
             if undo {
-                self.undo_delete();
+                self.step(key, false);
             }
         }
         if self.draw.open {
@@ -3589,6 +3683,7 @@ impl eframe::App for BoardApp {
         }
         self.panes(ui);
         self.take_shot(&ctx);
+        self.track_steps(&ctx);
         if let Some((t, at, pane)) = self.click_at {
             let wait = ctx.options(|o| o.input_options.max_double_click_delay) as f32 + 0.05;
             if t.elapsed().as_secs_f32() >= wait {

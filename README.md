@@ -203,6 +203,8 @@ Sticky notes that stay where you put them: each note is a small borderless windo
 with its own colour, size and spot, on one workspace or all of them, on top if you
 want. Ctrl+click puts notes in a group, Ctrl+drag moves the whole group. The text
 is saved while you type and encrypted on disk with a key in your GNOME keyring.
+Ctrl+Z steps back and Ctrl+Shift+Z (or Ctrl+Y) forward through the last 100 changes
+to a note's text and colour; each paste, cut and typed word is a step of its own.
 Hold Alt and turn the mouse wheel over a note to make every note more or less
 see-through (the same setting as the opacity slider; the notes follow it at once).
 
@@ -227,6 +229,10 @@ Ctrl+V or drop a file to put it on the board
 double-click the background for a new text card. Drag the background or turn the
 wheel to move around, Ctrl + wheel to zoom, drag a card by its bar, resize it at its
 corner. Text you select in a card is on the clipboard at once, as in a terminal.
+Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) undo and redo the last 100 changes to the cards
+of the column under the mouse: each paste, drop, move or removal is one step (while
+you type in a card they undo its text). A removed card's picture or file is kept until
+no step needs it; the steps last while the board is open.
 Shift + drag on the background draws a square: what it touches is outlined and copied,
 its pictures as one picture laid out as on the board, or else the text of its cards
 (Ctrl+C copies it again). Right-click for a menu: *Cut*, *Copy*, *Paste*, *Select all*
