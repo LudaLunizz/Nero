@@ -472,3 +472,5 @@ Copyright © 2026 LudaLunizz.
 
 MIT for everything — the Rust core, keep-onscreen, nero-tiling, nero-layout,
 nero-workspaces, the CLI and the taskbar setup.
+
+Contact: hello@ludalunizz.com.
