@@ -38,7 +38,8 @@ USAGE:
     nero-notes status           the number of open notes (the board counts as one)
     nero-notes import-planner   copy Planner's notes here (once; Planner's are left alone)
     nero-notes recovery-code    print the data key as a recovery code (keep it safe)
-    nero-notes restore-key [CODE]   put the key back in the keyring (CODE or a line on stdin)
+    nero-notes restore-key      put the key back in the keyring (asks for the code, or reads
+                                it from stdin)
     nero-notes note --new [--at X,Y]   new note (internal)
     nero-notes note <id>        open one note (internal)
     nero-notes board-window     the board's window (internal)
@@ -223,6 +224,9 @@ fn main() {
             let code = match positional.get(1) {
                 Some(c) => zeroize::Zeroizing::new((*c).to_owned()),
                 None => {
+                    if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+                        elog!("Recovery code:");
+                    }
                     let mut line = zeroize::Zeroizing::new(String::with_capacity(128));
                     if let Err(e) = std::io::stdin().read_line(&mut line) {
                         fail(&format!("cannot read the code: {e}"));
@@ -243,7 +247,10 @@ fn main() {
                 // no spot given: at the pointer, a little up and left, so it opens under
                 // the hand; XWayland put it at (0,0), which no monitor covers on some layouts
                 let at = at.or_else(|| {
-                    x11::pointer_points().map(|[x, y]| [(x - 40.0).max(0.0), (y - 20.0).max(0.0)])
+                    x11::pointer_points().map(|[x, y]| {
+                        let [dx, dy] = notes::UNDER_HAND;
+                        [(x - dx).max(0.0), (y - dy).max(0.0)]
+                    })
                 });
                 notes::run_note(None, at)
             } else {

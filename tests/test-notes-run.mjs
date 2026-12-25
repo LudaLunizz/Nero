@@ -32,6 +32,7 @@ const assert = (c, m) => { if (!c) { printerr(`FAIL: ${m}`); System.exit(1); } }
     const put = () => writeSettings({get_double: get, get_boolean: get, get_string: get, get_uint: get});
     put();
     assert(readOpacity() === 0.55, 'a broken file is replaced');
+    assert(new TextDecoder().decode(GLib.file_get_contents(`${path}.bad`)[1]) === '{ half', 'and kept as .bad');
     GLib.file_set_contents(path, '{"opacity":0.2,"date_headers":["Sent:"]}\n');
     put();
     const kept = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(path)[1]));

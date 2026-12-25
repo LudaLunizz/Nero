@@ -128,16 +128,23 @@ fn month_of(word: &str) -> Option<u32> {
 pub fn parse_date(s: &str) -> Option<NaiveDateTime> {
     // the ISO "T" between date and time, not the T of "Thu" or "Oct"
     let c: Vec<char> = s.chars().collect();
-    let s: String = (0..c.len())
-        .map(|i| {
-            let digit = |j: Option<&char>| j.is_some_and(|c| c.is_ascii_digit());
-            if c[i] == 'T' && i > 0 && digit(c.get(i - 1)) && digit(c.get(i + 1)) {
-                ' '
-            } else {
-                c[i]
-            }
-        })
-        .collect();
+    let digit = |j: Option<&char>| j.is_some_and(|c| c.is_ascii_digit());
+    let mut s = String::with_capacity(s.len() + 2);
+    let mut in_time = false; // in a word with a ':'
+    for (i, &ch) in c.iter().enumerate() {
+        let after_digit = i > 0 && digit(c.get(i - 1));
+        if ch == 'T' && after_digit && digit(c.get(i + 1)) {
+            s.push(' ');
+            in_time = false;
+            continue;
+        }
+        in_time = ch == ':' || (in_time && ch.is_alphanumeric());
+        // "14:05:00Z", "2:05PM": the time ends where the letters start
+        if in_time && after_digit && ch.is_alphabetic() {
+            s.push(' ');
+        }
+        s.push(ch);
+    }
     let toks: Vec<&str> = s
         .split(|c: char| !(c.is_alphanumeric() || c == ':'))
         .filter(|t| !t.is_empty())
@@ -198,6 +205,11 @@ pub fn parse_date(s: &str) -> Option<NaiveDateTime> {
     // a zone written after the time (`14:05:00 +0100`, `GMT`): turned into local time
     let zone = time_tok
         .and_then(|t| s.find(t).map(|i| &s[i + t.len()..]))
+        // a fraction of a second in between: "14:05:00.000Z"
+        .map(|r| {
+            r.strip_prefix('.')
+                .map_or(r, |f| f.trim_start_matches(|c: char| c.is_ascii_digit()))
+        })
         .and_then(offset_in);
     Some(zone.map_or(at, |m| local_from(at, m)))
 }
@@ -297,6 +309,15 @@ mod tests {
         assert_eq!(p("05/03/2026"), "2026-03-05 00:00"); // day first
         assert_eq!(p("12/17/2026"), "2026-12-17 00:00");
         assert_eq!(p("2026-12-17T14:05:00"), "2026-12-17 14:05");
+        let utc = at("2026-12-17 14:05", 0);
+        assert_eq!(p("2026-12-17T14:05Z"), utc);
+        assert_eq!(p("2026-12-17T14:05:00Z"), utc);
+        assert_eq!(p("2026-12-17T14:05:00.000Z"), utc);
+        assert_eq!(
+            p("2026-12-17T14:05:00.25+01:00"),
+            at("2026-12-17 14:05", 60)
+        );
+        assert_eq!(p("12/17/2026 2:05PM"), "2026-12-17 14:05");
         assert_eq!(p("December 17, 2026 2:05 PM"), "2026-12-17 14:05");
         assert_eq!(p("December 17, 2026 12:30 AM"), "2026-12-17 00:30");
         assert_eq!(p("December 17, 2026 12:30 PM"), "2026-12-17 12:30");

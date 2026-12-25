@@ -9,6 +9,9 @@ ExecStart=%h/.local/bin/nero-notes serve
 TimeoutStopSec=15
 Restart=on-failure
 RestartSec=5
+# a lasting trouble (no keyring service): each try waits longer, up to 10 minutes
+RestartSteps=6
+RestartMaxDelaySec=10min
 # 3: no key, a wrong key or a cancelled keyring prompt; a restart would only ask again
 RestartPreventExitStatus=3
 

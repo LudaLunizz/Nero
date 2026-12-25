@@ -36,7 +36,7 @@ systemctl --user enable nero-notes.service
 # off GNOME (KDE Plasma) there is no extension: nero-notes shows its own tray icon
 if ! command -v gnome-shell >/dev/null; then
   echo "Installed $BIN/nero-notes and nero-notes.service (enabled); its tray icon stands in for the GNOME eye."
-  echo "Start the notes: systemctl --user start nero-notes.service"
+  echo "Start (or, after an update, restart) the notes: systemctl --user restart nero-notes.service"
   exit 0
 fi
 
@@ -53,5 +53,5 @@ glib-compile-schemas "$STAGE/schemas"
 if [ -d "$EXT" ]; then rm -rf "$OLD"; mv "$EXT" "$OLD"; fi
 mv "$STAGE" "$EXT"
 echo "Installed $BIN/nero-notes, nero-notes.service (enabled) and the extension."
-echo "Start the notes: systemctl --user start nero-notes.service"
+echo "Start (or, after an update, restart) the notes: systemctl --user restart nero-notes.service"
 echo "The eye appears after the next login (then: gnome-extensions enable nero-notes@LudaLunizz)."
