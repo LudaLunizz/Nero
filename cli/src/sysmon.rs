@@ -192,13 +192,22 @@ fn on_path(program: &str) -> bool {
 /// can keep a sleeping laptop GPU awake.
 const NVIDIA_CACHE_S: i64 = 5;
 
+/// Every NVIDIA card is powered down (a laptop on its other GPU): nvidia-smi would wake it.
+fn nvidia_asleep() -> bool {
+    let states: Vec<String> = glob("/sys/bus/pci/drivers/nvidia", "")
+        .iter()
+        .filter_map(|card| read(card.join("power/runtime_status")))
+        .collect();
+    !states.is_empty() && states.iter().all(|s| s.trim() == "suspended")
+}
+
 /// GPU temperature and use: NVIDIA through nvidia-smi, else AMD through sysfs.
 fn gpu(dir: &Path, now_s: i64) -> (String, String) {
     let dash = || ("-".to_string(), "-".to_string());
     // an nvidia-smi that fails (driver not loaded, card on nouveau) falls
     // through to the AMD cards; a failure is cached too, as an empty answer
     let cache = dir.join("nvidia");
-    if on_path("nvidia-smi") {
+    if on_path("nvidia-smi") && !nvidia_asleep() {
         let text = match read(&cache) {
             Some(t) if age_of(&cache, now_s) < NVIDIA_CACHE_S => t,
             _ => {
