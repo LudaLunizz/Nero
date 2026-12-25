@@ -8,6 +8,21 @@
 //! nero taskbar undo                          put back what the setup changed
 //! ```
 
+// In place of std's, which panic when the reader is gone (`nero taskbar setup | head -1`):
+// a setup would stop halfway.
+macro_rules! println {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($arg)*);
+    }};
+}
+macro_rules! eprintln {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 mod sysmon;
 mod taskbar;
 

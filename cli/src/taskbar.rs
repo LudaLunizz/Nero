@@ -520,19 +520,26 @@ fn install_sysmon(state: &Path, stamp: &str, record: &mut tb::Record) -> Res {
     let exe = std::env::current_exe().map_err(|e| format!("cannot find this program: {e}"))?;
     let wrapper = tb::argos_wrapper(&exe.to_string_lossy());
     let mode = fs::metadata(&target)
+        // lint-allow(swallowed-error): no file yet has no mode; one that cannot be read stops the setup below
         .ok()
         .map(|m| m.permissions().mode() & 0o777);
     let before = match fs::read(&target) {
-        // a wrapper of any nero binary: nothing of the user's to keep
-        Ok(old) if tb::is_wrapper(&String::from_utf8_lossy(&old)) => tb::SysmonBefore::Wrapper,
         // a link (to a dotfiles repo, say) goes back as the link, also when it dangles
+        // or leads to a wrapper
         _ if let Ok(to) = fs::read_link(&target) => {
+            println!(
+                "your sysmon.1s.sh was a link to {}: undo puts it back",
+                to.display()
+            );
             tb::SysmonBefore::Link(to.to_string_lossy().into_owned())
         }
+        // a wrapper of any nero binary: nothing of the user's to keep
+        Ok(old) if tb::is_wrapper(&String::from_utf8_lossy(&old)) => tb::SysmonBefore::Wrapper,
         Ok(old) => {
             let bak = write_new(state, &format!("sysmon.1s.sh.{stamp}.bak"), &old)
                 // lint-allow(flattened-error): the error is the text printed to the user, so no typed source is kept
                 .map_err(|e| format!("cannot save the old script: {e}"))?;
+            println!("your old sysmon.1s.sh is saved as {}", bak.display());
             tb::SysmonBefore::Saved(
                 bak.file_name()
                     .unwrap_or_default()

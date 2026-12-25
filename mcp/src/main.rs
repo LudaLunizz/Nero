@@ -232,7 +232,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let conn = zbus::Connection::session().await?;
-    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+    let desktop = match std::env::var("XDG_CURRENT_DESKTOP") {
+        Ok(d) if !d.is_empty() => d,
+        // started without the desktop's environment (by a service, say): the bus knows
+        _ if gnome_runs(&conn).await? => "GNOME".into(),
+        _ => "KDE".into(),
+    };
     let bus = WindowsProxy::builder(&conn)
         .destination(service(&desktop))
         .build()
@@ -242,6 +247,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     server.waiting().await?;
     Ok(())
+}
+
+async fn gnome_runs(conn: &zbus::Connection) -> zbus::Result<bool> {
+    let bus = zbus::fdo::DBusProxy::new(conn).await?;
+    Ok(bus.name_has_owner("org.gnome.Shell".try_into()?).await?)
 }
 
 /// Who serves the window API: nero-session on KDE Plasma, else GNOME Shell (nero-layout).
