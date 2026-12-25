@@ -388,23 +388,30 @@ fn test_key() -> Option<Zeroizing<[u8; 32]>> {
 /// key, and would otherwise all be set aside as damaged. `check_ok`: the check file opens
 /// with `key`, so a failure names the files rather than blaming the key.
 fn data_opens(key: &[u8; 32], files: &[PathBuf], check_ok: bool) -> Result<(), KeyError> {
-    let opens = |p: &PathBuf| {
-        std::fs::read(p).is_ok_and(|b| {
-            open_any(
-                key,
-                &crate::store::label_of(p),
-                &b,
-                /* allow_v1 = */ false,
-            )
-            .is_ok()
-        })
-    };
     match files.first() {
         None => Ok(()),
-        Some(_) if files.iter().any(opens) => Ok(()),
+        Some(_) if files.iter().any(|p| file_opens(key, p)) => Ok(()),
         Some(first) if check_ok => Err(KeyError::Unopened(first.clone(), files.len())),
         Some(_) => Err(KeyError::WrongKey),
     }
+}
+
+fn file_opens(key: &[u8; 32], p: &std::path::Path) -> bool {
+    std::fs::read(p).is_ok_and(|b| {
+        open_any(
+            key,
+            &crate::store::label_of(p),
+            &b,
+            /* allow_v1 = */ false,
+        )
+        .is_ok()
+    })
+}
+
+/// The check file does not open: is it the damaged one, not the key? Only when there is
+/// data and `key` opens all of it (with files of two keys, "one opens" proves nothing).
+fn only_check_damaged(key: &[u8; 32], files: &[PathBuf]) -> bool {
+    !files.is_empty() && files.iter().all(|p| file_opens(key, p))
 }
 
 fn check_opens(key: &[u8; 32], b: &[u8]) -> bool {
@@ -422,13 +429,16 @@ fn write_check(key: &[u8; 32]) -> Result<(), KeyError> {
 fn verify(key: &[u8; 32]) -> Result<(), KeyError> {
     match std::fs::read(check_file()) {
         Ok(b) => {
-            if !check_opens(key, &b) {
-                return Err(KeyError::WrongKey);
+            if check_opens(key, &b) {
+                data_opens(key, &sealed_files(), /* check_ok = */ true)
+            } else if only_check_damaged(key, &sealed_files()) {
+                write_check(key)
+            } else {
+                Err(KeyError::WrongKey)
             }
-            data_opens(key, &sealed_files(), true)
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            data_opens(key, &sealed_files(), false)?;
+            data_opens(key, &sealed_files(), /* check_ok = */ false)?;
             write_check(key)
         }
         Err(e) => Err(KeyError::Io(e)),
@@ -722,6 +732,28 @@ mod tests {
             Err(KeyError::WrongKey)
         ));
         assert!(data_opens(&k, &[], false).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_check_file_does_not_lock_the_right_key_out() {
+        let k = [5u8; 32];
+        let dir = std::env::temp_dir().join(format!("nero-notes-check-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a.json"), dir.join("b.json"));
+        for p in [&a, &b] {
+            let sealed = seal_v2(&k, &crate::store::label_of(p), b"{}").unwrap();
+            std::fs::write(p, sealed).unwrap();
+        }
+        let files = vec![a, b.clone()];
+        assert!(only_check_damaged(&k, &files));
+        assert!(!only_check_damaged(&[6u8; 32], &files));
+        // no data: nothing proves the key
+        assert!(!only_check_damaged(&k, &[]));
+        // one file of another key: the check file may belong to that one
+        let other = seal_v2(&[6u8; 32], &crate::store::label_of(&b), b"{}").unwrap();
+        std::fs::write(&b, other).unwrap();
+        assert!(!only_check_damaged(&k, &files));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

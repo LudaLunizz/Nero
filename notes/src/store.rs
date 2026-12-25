@@ -454,15 +454,33 @@ pub fn write_note_opacity(o: f32) -> io::Result<()> {
 
 /// Set one key of settings.json; the other keys are kept.
 pub fn write_setting(key: &str, value: serde_json::Value) -> io::Result<()> {
-    let mut map: serde_json::Map<String, serde_json::Value> = fs::read(settings_file())
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        // lint-allow(result-to-default): no file or a half-written one: only this key then
-        .unwrap_or_default();
+    write_setting_in(&settings_file(), key, value)
+}
+
+fn write_setting_in(path: &Path, key: &str, value: serde_json::Value) -> io::Result<()> {
+    let old = match fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e),
+    };
+    let mut map = match serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&old) {
+        Ok(m) => m,
+        Err(e) => {
+            // a typo made by hand: kept as settings.json.bad, with the keys only set there
+            if !old.trim_ascii().is_empty() {
+                elog!(
+                    "nero-notes: {} is not valid ({e}); kept as settings.json.bad",
+                    path.display()
+                );
+                fs::rename(path, path.with_extension("json.bad"))?;
+            }
+            serde_json::Map::new()
+        }
+    };
     map.insert(key.into(), value);
     let mut bytes = serde_json::to_vec(&map).map_err(io::Error::other)?;
     bytes.push(b'\n');
-    write_atomic(&settings_file(), &bytes)
+    write_atomic(path, &bytes)
 }
 
 /// The board keys of settings.json, written by the extension's settings.
@@ -581,20 +599,31 @@ pub fn note_ids_in(dir: &Path) -> Vec<String> {
     out
 }
 
+/// The saved notes. A damaged one is listed too, empty: its own process then moves the
+/// file aside and says so on the note (`load_json`). One that cannot be read (permissions,
+/// I/O error) is left out, and left where it is.
 pub fn list_notes() -> Vec<Note> {
-    note_ids_in(&notes_dir())
+    list_notes_in(&notes_dir())
+}
+
+fn list_notes_in(dir: &Path) -> Vec<Note> {
+    note_ids_in(dir)
         .into_iter()
         .filter_map(|id| {
-            let p = note_path(&id);
-            // an unreadable note is left out of the list (and left where it is), not
-            // replaced by an empty one that its process would then save over it
-            let bytes = read_file(&p)
-                .inspect_err(|e| elog!("nero-notes: cannot read {} ({e})", p.display()))
-                // lint-allow(swallowed-error): said on the line above, the note is left out
-                .ok()?;
-            let mut n: Note = serde_json::from_slice(&bytes)
-                .inspect_err(|e| elog!("nero-notes: cannot read {} ({e})", p.display()))
-                .ok()?;
+            let p = dir.join(format!("{id}.json"));
+            let read = read_file(&p)
+                .and_then(|b| serde_json::from_slice::<Note>(&b).map_err(io::Error::from));
+            let mut n = match read {
+                Ok(n) => n,
+                Err(e) => {
+                    elog!("nero-notes: cannot read {} ({e})", p.display());
+                    let damaged = matches!(
+                        e.kind(),
+                        io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof
+                    );
+                    damaged.then(Note::default)?
+                }
+            };
             n.id = id;
             Some(n)
         })
@@ -604,6 +633,33 @@ pub fn list_notes() -> Vec<Note> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_note_is_still_listed() {
+        crate::crypt::set_test_key();
+        let dir = std::env::temp_dir().join(format!("nero-notes-list-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("bad.json"), b"PLNENC2\nnot a sealed file").unwrap();
+        fs::create_dir(dir.join("folder.json")).unwrap(); // cannot be read: left out
+        let ids: Vec<String> = list_notes_in(&dir).into_iter().map(|n| n.id).collect();
+        assert_eq!(ids, ["bad"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_broken_settings_file_is_kept() {
+        let dir = std::env::temp_dir().join(format!("nero-notes-set-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("settings.json");
+        write_setting_in(&p, "board", true.into()).unwrap();
+        assert!(!dir.join("settings.json.bad").exists());
+        let typo = b"{\"date_headers\":[\"Sent\"],}";
+        fs::write(&p, typo).unwrap();
+        write_setting_in(&p, "opacity", 0.5.into()).unwrap();
+        assert_eq!(fs::read(dir.join("settings.json.bad")).unwrap(), typo);
+        assert_eq!(fs::read(&p).unwrap(), b"{\"opacity\":0.5}\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn damaged_copies_are_never_overwritten() {

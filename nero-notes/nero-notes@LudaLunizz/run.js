@@ -51,12 +51,19 @@ export const settingsPath = () =>
 // The opacity and the board keys from the gsettings; keys only set by hand in the
 // file (date_headers) are kept.
 export function writeSettings(s) {
-    let json = {};
+    let text = '', json = null;
     try {
-        json = JSON.parse(new TextDecoder().decode(GLib.file_get_contents(settingsPath())[1]));
+        text = new TextDecoder().decode(GLib.file_get_contents(settingsPath())[1]).trim();
+        json = JSON.parse(text);
     } catch {}
-    if (typeof json !== 'object' || json === null || Array.isArray(json))
+    if (typeof json !== 'object' || json === null || Array.isArray(json)) {
         json = {};
+        // a typo made by hand: kept as settings.json.bad, with the keys only set there
+        if (text) {
+            console.warn('nero-notes: settings.json is not valid; kept as settings.json.bad');
+            GLib.rename(settingsPath(), `${settingsPath()}.bad`);
+        }
+    }
     Object.assign(json, {
         opacity: s.get_double('opacity'),
         board: s.get_boolean('board'),

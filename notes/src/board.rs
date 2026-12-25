@@ -247,7 +247,17 @@ const MAX_FILE: u64 = 200 << 20;
 pub fn wanted(all: bool) -> bool {
     store::read_board_settings().is_some_and(|s| s.board)
         && !is_open(&lock_path())
-        && (all || !store::try_load_json::<Board>(&board_path()).is_ok_and(|b| b.hidden))
+        && (all || !was_hidden())
+}
+
+/// Hidden when it was last open. Only read: a damaged file stays for the board's own
+/// process, which moves it aside and says so on screen.
+fn was_hidden() -> bool {
+    store::read_file(&board_path())
+        // lint-allow(swallowed-error): no or an unreadable board is not a hidden one
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Board>(&b).ok())
+        .is_some_and(|b| b.hidden)
 }
 
 /// What a pasted or dropped piece of text becomes.
@@ -699,9 +709,8 @@ struct BoardApp {
     menu_at: Pos2,
     /// The text selection last put on the clipboard (card, chars): copied once.
     selected: Option<(egui::Id, usize, usize)>,
-    /// The board (topic folder, None: main) a card was removed from last, and when: the
-    /// Undo bar shows a while.
-    deleted: Option<(Option<String>, Instant)>,
+    /// The card removed last, for the Undo bar, which shows a while.
+    deleted: Option<Deleted>,
     /// Steps back and forward per board in memory (topic folder, None: main).
     history: HashMap<Option<String>, History<Vec<Item>>>,
     /// Removed cards with a picture or file (board, folder, card): the file goes once no
@@ -711,6 +720,14 @@ struct BoardApp {
     draw: Draw,
     /// A Finish waiting for the picture of its drawing.
     shot: Option<Shot>,
+}
+
+/// A removed card: its board (topic folder, None: main), its place in the items, when.
+struct Deleted {
+    key: Option<String>,
+    at: usize,
+    it: Item,
+    when: Instant,
 }
 
 /// The drawing panel: open or not, what the next shape gets, the shape it restyles,
@@ -770,8 +787,72 @@ struct Topic {
     saved: Board,
 }
 
+/// Whether the board is sorted goes with its items: sorted, each has its own spot kept in
+/// `free`. An undo puts back items of before (or after) the sort, and a flag that says
+/// otherwise would lay the user's own layout out by date, with nothing kept.
+fn sync_sorted(b: &mut Board) {
+    if !b.items.is_empty() {
+        b.sorted = b.items.iter().any(|it| it.free.is_some());
+    }
+}
+
+/// Removes the pictures and files in `dir` that no item of its board `b` has: a removed
+/// card's file waits for the last step that holds the card, and a crash or power cut
+/// before that left it. Not when the board may not be the whole one (empty, or a damaged
+/// copy is kept beside it), and no file newer than the board file.
+fn sweep_leftovers(dir: &Path, b: &Board) -> std::io::Result<()> {
+    if b.items.is_empty() {
+        return Ok(());
+    }
+    for e in std::fs::read_dir(dir)? {
+        if e?.file_name().to_string_lossy().contains(".damaged-") {
+            return Ok(());
+        }
+    }
+    let written = std::fs::metadata(dir.join("board.json"))?.modified()?;
+    for e in std::fs::read_dir(dir.join("board"))? {
+        let e = e?;
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some((id, "png" | "file")) = name.split_once('.') else {
+            continue;
+        };
+        let ours = id.len() == 12 && id.chars().all(|c| c.is_ascii_hexdigit());
+        if ours && !b.items.iter().any(|it| it.id == id) && e.metadata()?.modified()? < written {
+            std::fs::remove_file(e.path())?;
+        }
+    }
+    Ok(())
+}
+
+/// A board just read from `dir`: see [`sync_sorted`] and [`sweep_leftovers`].
+fn tidy(dir: &Path, b: &mut Board) {
+    sync_sorted(b);
+    match sweep_leftovers(dir, b) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            elog!("nero-notes: leftover files in {}: {e}", dir.display());
+        }
+        _ => {}
+    }
+}
+
+/// A removed card on its board again, sorted in when the board is sorted now.
+fn put_back(b: &mut Board, at: usize, mut it: Item) {
+    if b.items.iter().any(|x| x.id == it.id) {
+        return;
+    }
+    let own = it.free.take().unwrap_or(it.pos);
+    it.pos = own;
+    it.free = b.sorted.then_some(own);
+    b.items.insert(at.min(b.items.len()), it);
+    if b.sorted {
+        lay_out_by_date(&mut b.items, b.sort_down);
+    }
+}
+
 fn load_topic(folder: &str) -> Topic {
-    let board: Board = store::load_json(&topics_dir().join(folder).join("board.json"));
+    let dir = topics_dir().join(folder);
+    let mut board: Board = store::load_json(&dir.join("board.json"));
+    tidy(&dir, &mut board);
     Topic {
         saved: board.clone(),
         board,
@@ -944,7 +1025,8 @@ fn export_html(
         .map(|i| i.date.as_str())
         .filter(|d| !d.is_empty())
         .collect();
-    let span = match (dates.first(), dates.last()) {
+    // (by group, so the last one listed need not be the latest)
+    let span = match (dates.iter().min(), dates.iter().max()) {
         (Some(a), Some(z)) => format!(
             " · {} – {}",
             a.get(..10).unwrap_or(a),
@@ -1083,6 +1165,7 @@ impl BoardApp {
         hide_seen: Option<std::time::SystemTime>,
     ) -> Self {
         ensure_panes(&mut board);
+        tidy(&store::data_dir(), &mut board);
         // each column back on its topic, if that is still there
         let mut open = HashMap::new();
         for p in &mut board.panes {
@@ -1157,7 +1240,8 @@ impl BoardApp {
             if board.is_some_and(|b| has(&b.items)) {
                 continue;
             }
-            if self.history.get(&key).is_some_and(|h| h.states().any(has)) {
+            let undo_bar = self.deleted.as_ref().is_some_and(|d| d.it.id == it.id);
+            if undo_bar || self.history.get(&key).is_some_and(|h| h.states().any(has)) {
                 self.orphans.push((key, dir, it));
                 continue;
             }
@@ -1224,7 +1308,7 @@ impl BoardApp {
     }
 
     /// Board `key` one step back (or forward), saved.
-    fn step(&mut self, key: Option<String>, forward: bool) {
+    fn step(&mut self, ctx: &egui::Context, key: Option<String>, forward: bool) {
         let Some(h) = self.history.get_mut(&key) else {
             return;
         };
@@ -1253,16 +1337,63 @@ impl BoardApp {
             .filter(|it| !to.iter().any(|x| x.id == it.id))
             .cloned()
             .collect();
+        // a text put back is not among its field's own steps: Ctrl+Z in the card would
+        // bring the undone text back
+        for it in to.iter().filter(|it| !board.items.contains(it)) {
+            for at in 0..MAX_PANES {
+                let tid = card_id(at, &it.id).with("text");
+                if let Some(mut s) = egui::TextEdit::load_state(ctx, tid) {
+                    s.clear_undoer();
+                    s.store(ctx, tid);
+                }
+            }
+        }
         board.items = to;
+        sync_sorted(board);
         for it in gone {
             self.orphan(&key, it);
         }
+        self.unorphan(&key);
         // their group numbers and picks may name cards no longer there
         self.grouping = None;
         self.picked = None;
         self.deleted = None;
+        // the panel's picks are the undone ones; the same click may paste again
+        self.draw.picked = None;
+        self.clicked_last = None;
         self.save_now();
         self.sweep_orphans();
+    }
+
+    /// The Undo bar: the removed card back where it was, whatever was done since.
+    fn undo_delete(&mut self) {
+        let Some(d) = self.deleted.take() else {
+            return;
+        };
+        let board = match &d.key {
+            None => &mut self.board,
+            Some(f) => match self.open.get_mut(f) {
+                Some(t) => &mut t.board,
+                None => return, // (`forget_unshown` takes the bar away with the topic)
+            },
+        };
+        put_back(board, d.at, d.it);
+        self.unorphan(&d.key);
+        self.save_now();
+    }
+
+    /// Cards back on board `key` need their files, also when the board is closed before
+    /// the next sweep.
+    fn unorphan(&mut self, key: &Option<String>) {
+        let board = match key {
+            None => &self.board,
+            Some(f) => match self.open.get(f) {
+                Some(t) => &t.board,
+                None => return,
+            },
+        };
+        self.orphans
+            .retain(|(k, _, o)| k != key || !board.items.iter().any(|x| x.id == o.id));
     }
 
     /// The board in column `at`: its topic, else the main board.
@@ -1372,6 +1503,9 @@ impl BoardApp {
             }
         }
         self.open.retain(|f, _| shown.contains(f));
+        // its steps go with the topic, and so does the Undo bar
+        self.deleted
+            .take_if(|d| d.key.as_ref().is_some_and(|f| !shown.contains(f)));
         if gone {
             self.topics = list_topics();
         }
@@ -2044,11 +2178,11 @@ impl BoardApp {
                 ui.horizontal_centered(|ui| {
                     self.topic_picker(ui, if tight { 80.0 } else if narrow { 110.0 } else { 170.0 });
                     if tight {
-                        ui.menu_button(RichText::new("…").size(15.0), |ui| self.actions(ui, false, true))
+                        ui.menu_button(RichText::new("…").size(15.0), |ui| self.actions(ui, /* short = */ false, /* menu = */ true))
                             .response
                             .on_hover_text("New card, show everything, by date, PDF");
                     } else {
-                        self.actions(ui, narrow, false);
+                        self.actions(ui, narrow, /* menu = */ false);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if corner {
@@ -2282,13 +2416,13 @@ impl BoardApp {
                             .filter(|p| outer.contains(*p))
                             .map_or_else(|| to_scene(outer.center()), to_scene);
                     }
+                    // marks as wide on screen at every zoom
+                    let px = from_global.map_or(1.0, |t| t.scaling);
                     // being taken for a PDF: no dots, no selection marks
                     let bare = self.shot.as_ref().is_some_and(|s| s.col == self.at);
                     if !bare {
-                        grid(ui, to_scene(outer.min), to_scene(outer.max));
+                        grid(ui, to_scene(outer.min), to_scene(outer.max), px);
                     }
-                    // marks as wide on screen at every zoom
-                    let px = from_global.map_or(1.0, |t| t.scaling);
                     // only the cards in view (and one held by the mouse) are laid out and drawn
                     let seen = ui.clip_rect().expand(40.0);
                     let mut redated = false;
@@ -2299,6 +2433,8 @@ impl BoardApp {
                         if !seen.intersects(r)
                             && !ui.ctx().is_being_dragged(id.with("bar"))
                             && !ui.ctx().is_being_dragged(id.with("grip"))
+                            // a half-typed date is put right when its field is left
+                            && !ui.memory(|m| m.has_focus(id.with("date")))
                         {
                             continue;
                         }
@@ -2451,6 +2587,8 @@ impl BoardApp {
                     self.cur().items.push(it);
                 }
                 if let Some(i) = deleted {
+                    // the change just before (a word typed in the shape) is its own step
+                    self.commit_steps();
                     let it = self.cur().items.remove(i);
                     // the board without it is on disk before its file goes, so a crash in
                     // between never leaves a "picture missing" card; not saved: it stays
@@ -2458,8 +2596,13 @@ impl BoardApp {
                         self.cur().items.insert(i, it);
                     } else {
                         let key = self.board.panes[self.at].topic.clone();
-                        self.orphan(&key, it);
-                        self.deleted = Some((key, Instant::now()));
+                        self.orphan(&key, it.clone());
+                        self.deleted = Some(Deleted {
+                            key,
+                            at: i,
+                            it,
+                            when: Instant::now(),
+                        });
                     }
                 }
                 // this column's view; the board keeps it too, to open there next time
@@ -2844,15 +2987,34 @@ impl BoardApp {
             .layer_transform_from_global(ui.layer_id())
             .map_or(1.0, |t| t.scaling);
         let mut act = ItemAct::None;
+        // an outline round some cards leaves them their clicks
+        let over_card = ui
+            .ctx()
+            .pointer_hover_pos()
+            .map(|p| {
+                ui.ctx()
+                    .layer_transform_from_global(ui.layer_id())
+                    .map_or(p, |t| t * p)
+            })
+            .is_some_and(|p| card_inside(&self.cur_ref().items, i, p));
+        let sense = if over_card && !ui.ctx().is_being_dragged(id.with("bar")) {
+            Sense::hover()
+        } else {
+            Sense::click_and_drag()
+        };
         let it = &mut self.cur().items[i];
         let rect = Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size));
-        let body = ui.interact(rect, id.with("bar"), Sense::click_and_drag());
+        let body = ui.interact(rect, id.with("bar"), sense);
         if body.drag_started() || body.clicked() {
             act = ItemAct::Front;
         }
         if body.dragged() {
             let d = body.drag_delta();
             it.pos = [it.pos[0] + d.x, it.pos[1] + d.y];
+            // a sort leaves shapes where they are: this is its own spot, sorted or not
+            if it.free.is_some() {
+                it.free = Some(it.pos);
+            }
         }
         let start = focus || body.double_clicked();
         let editing = start || ui.memory(|m| m.has_focus(tid));
@@ -3021,6 +3183,17 @@ impl BoardApp {
                 Pos2::new((v[0] + v[2]) / 2.0, (v[1] + v[3]) / 2.0)
             })
         });
+        // under the last one can be below the edge: a shape not in view is not drawn, and
+        // would never get the keyboard
+        if let Some(v) = &mut self.board.panes[self.at].view {
+            let at = Pos2::new(self.drop_at.x - size[0] / 2.0, self.drop_at.y - 12.0);
+            let r = Rect::from_min_size(at, Vec2::from(size)).expand(20.0);
+            let to = scrolled_to(
+                Rect::from_min_max(Pos2::new(v[0], v[1]), Pos2::new(v[2], v[3])),
+                r,
+            );
+            *v = [to.min.x, to.min.y, to.max.x, to.max.y];
+        }
         self.add(
             What::Shape {
                 text: String::new(),
@@ -3268,9 +3441,10 @@ impl BoardApp {
         let dir = self.dir();
         self.textures
             .entry(id.to_owned())
+            // lint-allow(result-to-default): a send only fails when the loader thread is gone, and "picture missing" says so
             .or_insert_with(|| match self.loader.ask.send((dir, id.to_owned())) {
                 Ok(()) => Pic::Loading,
-                Err(_) => Pic::Missing, // the loader thread is gone
+                Err(_) => Pic::Missing,
             })
             .clone()
     }
@@ -3339,6 +3513,7 @@ fn load_system_font(family: &str) -> Result<egui::FontData, String> {
         .arg("--format=%{file}\n%{index}\n%{family}")
         .arg(format!("{}:style=Regular", fc_escape(family)))
         .output()
+        // lint-allow(flattened-error): the error is the text shown or logged, so no typed source is kept
         .map_err(|e| format!("fc-match: {e}"))?;
     let out = String::from_utf8_lossy(&out.stdout);
     let mut l = out.lines();
@@ -3354,7 +3529,9 @@ fn load_system_font(family: &str) -> Result<egui::FontData, String> {
     let index: u32 = index
         .parse()
         .map_err(|_| format!("odd face index {index:?}"))?;
+    // lint-allow(flattened-error): the error is the text shown or logged, so no typed source is kept
     let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+    // lint-allow(flattened-error): the error is the text shown or logged, so no typed source is kept
     skrifa::FontRef::from_index(&bytes, index).map_err(|e| format!("{file}: {e}"))?;
     Ok(egui::FontData::from_blob(std::sync::Arc::new(bytes), index))
 }
@@ -3429,6 +3606,38 @@ fn crop(img: &egui::ColorImage, r: Rect) -> Option<image::RgbaImage> {
     Some(out)
 }
 
+/// Is `p` on an item that lies whole inside item `i`, an outline, under it?
+fn card_inside(items: &[Item], i: usize, p: Pos2) -> bool {
+    let rect = |it: &Item| Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size));
+    let outline = matches!(
+        items[i].what,
+        What::Shape {
+            look: Look::Outline,
+            ..
+        }
+    );
+    outline
+        && items[..i]
+            .iter()
+            .map(rect)
+            .any(|r| r.contains(p) && rect(&items[i]).contains_rect(r))
+}
+
+/// `view` moved just enough to show `r` (its top left corner when it is the bigger one).
+fn scrolled_to(view: Rect, r: Rect) -> Rect {
+    let by = |lo: f32, hi: f32, a: f32, b: f32| {
+        if b > hi {
+            (b - hi).min(a - lo)
+        } else {
+            (a - lo).min(0.0)
+        }
+    };
+    view.translate(Vec2::new(
+        by(view.min.x, view.max.x, r.min.x, r.max.x),
+        by(view.min.y, view.max.y, r.min.y, r.max.y),
+    ))
+}
+
 /// The resize grip at the bottom right of item `it`; a picture keeps its shape.
 fn grip(ui: &mut egui::Ui, it: &mut Item, id: egui::Id) {
     let rect = Rect::from_min_size(Pos2::from(it.pos), Vec2::from(it.size));
@@ -3436,7 +3645,8 @@ fn grip(ui: &mut egui::Ui, it: &mut Item, id: egui::Id) {
     let g = ui.interact(grip, id.with("grip"), Sense::drag());
     if g.dragged() {
         let d = g.drag_delta();
-        let mut w = (it.size[0] + d.x).max(80.0);
+        // (a very tall picture's card is narrower than 80 from the start)
+        let w = (it.size[0] + d.x).max(80.0_f32.min(it.size[0]));
         let mut h = (it.size[1] + d.y).max(if matches!(it.what, What::Shape { .. }) {
             30.0
         } else {
@@ -3445,7 +3655,6 @@ fn grip(ui: &mut egui::Ui, it: &mut Item, id: egui::Id) {
         if matches!(it.what, What::Image) && it.size[0] > 0.0 {
             let ratio = (it.size[1] - BAR) / it.size[0];
             h = w * ratio + BAR;
-            w = w.max(80.0);
         }
         it.size = [w, h];
     }
@@ -3500,12 +3709,14 @@ fn open_copy(stored: &Path, name: &str) -> Result<(), String> {
         .and_then(|()| std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o400)))
         // the plain path: a `#` or `%` in the name breaks a file:// address
         .and_then(|()| store::spawn_reaped(std::process::Command::new("xdg-open").arg(&out)));
+    // lint-allow(flattened-error): the error is the text shown or logged, so no typed source is kept
     done.map_err(|e| format!("cannot open {name}: {e}"))
 }
 
 /// Dots every 50 canvas points, or 250, 1250, ... when zoomed out, so they stay apart.
 /// One mesh of small squares: thousands of circle shapes cost a frame dearly.
-fn grid(ui: &egui::Ui, min: Pos2, max: Pos2) {
+/// `px`: a screen point in canvas points (a dot under one pixel is not drawn).
+fn grid(ui: &egui::Ui, min: Pos2, max: Pos2, px: f32) {
     // the longer side: a tall narrow column gets no more dots than a wide one
     let span = (max.x - min.x).max(max.y - min.y).max(1.0);
     let mut step = 50.0_f32;
@@ -3515,7 +3726,7 @@ fn grid(ui: &egui::Ui, min: Pos2, max: Pos2) {
     while span / step < 16.0 && step > 1.0 {
         step /= 5.0;
     }
-    let dot = Vec2::splat(span / 700.0);
+    let dot = Vec2::splat((span / 700.0).max(1.2 * px));
     let c = Color32::from_gray(60);
     let mut mesh = egui::Mesh::default();
     let mut x = (min.x / step).floor() * step;
@@ -3539,6 +3750,7 @@ fn open(url: &str) -> Result<(), String> {
         return Ok(());
     }
     store::spawn_reaped(std::process::Command::new("xdg-open").arg(url))
+        // lint-allow(flattened-error): the error is the text shown or logged, so no typed source is kept
         .map_err(|e| format!("cannot open {url}: {e}"))
 }
 
@@ -3612,7 +3824,8 @@ impl eframe::App for BoardApp {
         if ctx.memory(|m| m.focused().is_none())
             && let Some(forward) = history::take_key(&ctx)
         {
-            self.step(self.board.panes[self.active].topic.clone(), forward);
+            let key = self.board.panes[self.active].topic.clone();
+            self.step(&ctx, key, forward);
         }
         self.take_pictures(&ctx);
         // a board or topic file found damaged (at start or on opening a topic)
@@ -3661,21 +3874,24 @@ impl eframe::App for BoardApp {
         if self
             .deleted
             .as_ref()
-            .is_some_and(|d| d.1.elapsed() > UNDO_FOR)
+            .is_some_and(|d| d.when.elapsed() > UNDO_FOR)
         {
             self.deleted = None;
         }
-        if let Some((key, _)) = self.deleted.clone() {
+        if self.deleted.is_some() {
             let mut undo = false;
             egui::Panel::bottom("board-undo").show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Deleted ·").color(Color32::from_gray(220)));
-                    undo = ui.link("Undo").on_hover_text("Ctrl+Z").clicked();
+                    undo = ui
+                        .link("Undo")
+                        .on_hover_text("Puts the card back")
+                        .clicked();
                 });
             });
             ctx.request_repaint_after(Duration::from_secs(1));
             if undo {
-                self.step(key, false);
+                self.undo_delete();
             }
         }
         if self.draw.open {
@@ -3693,6 +3909,8 @@ impl eframe::App for BoardApp {
                     self.at = pane;
                     self.paste_clipboard(at);
                     self.at = self.active;
+                    // the columns are drawn already: show it now, not at the next event
+                    ctx.request_repaint();
                 }
             } else {
                 ctx.request_repaint_after(Duration::from_millis(50));
@@ -3963,6 +4181,143 @@ mod tests {
     }
 
     #[test]
+    fn undo_across_a_sort_keeps_the_own_layout() {
+        let mut b = Board {
+            items: vec![item("a", "2026-01-01 00:00", 100.0)],
+            ..Default::default()
+        };
+        b.items[0].pos = [7.0, 9.0];
+        let before = b.items.clone();
+        // By date
+        b.items[0].free = Some(b.items[0].pos);
+        b.items[0].pos = [0.0, 0.0];
+        b.sorted = true;
+        let sorted = b.items.clone();
+        // undone: not sorted, or the next card would lay it out by date with nothing kept
+        b.items = before;
+        sync_sorted(&mut b);
+        assert!(!b.sorted);
+        // and forward again
+        b.items = sorted;
+        sync_sorted(&mut b);
+        assert!(b.sorted);
+        // nothing on it: the flag is the user's
+        b.items.clear();
+        sync_sorted(&mut b);
+        assert!(b.sorted);
+    }
+
+    #[test]
+    fn a_removed_card_goes_back_where_it_was() {
+        let mut b = Board {
+            items: vec![
+                item("a", "", 10.0),
+                item("b", "", 10.0),
+                item("c", "", 10.0),
+            ],
+            ..Default::default()
+        };
+        b.items[1].pos = [50.0, 60.0];
+        let gone = b.items.remove(1);
+        put_back(&mut b, 1, gone.clone());
+        put_back(&mut b, 1, gone.clone()); // back already: not twice
+        let ids: Vec<&str> = b.items.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "c"]);
+        // sorted meanwhile: laid out with the rest, its own spot kept
+        let gone = b.items.remove(1);
+        b.sorted = true;
+        put_back(&mut b, 9, gone);
+        assert_eq!(b.items[2].free, Some([50.0, 60.0]));
+        // removed while sorted, unsorted since: at its own spot
+        let gone = b.items.remove(2);
+        b.sorted = false;
+        put_back(&mut b, 0, gone);
+        assert_eq!((b.items[0].pos, b.items[0].free), ([50.0, 60.0], None));
+    }
+
+    #[test]
+    fn only_files_no_card_has_are_swept() {
+        let dir = std::env::temp_dir().join(format!("nero-board-sweep-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("board")).unwrap();
+        let put = |n: &str| std::fs::write(dir.join("board").join(n), b"x").unwrap();
+        let left = || {
+            let mut v: Vec<String> = std::fs::read_dir(dir.join("board"))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            v.sort();
+            v
+        };
+        let all = ["0123456789ab.png", "aaaaaaaaaaaa.file", "notes.png"];
+        all.iter().for_each(|n| put(n));
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(dir.join("board.json"), b"x").unwrap();
+        // no item: it may not be the real board
+        sweep_leftovers(&dir, &Board::default()).unwrap();
+        assert_eq!(left(), all);
+        let b = Board {
+            items: vec![item("0123456789ab", "", 10.0)],
+            ..Default::default()
+        };
+        // a damaged copy beside it can hold cards with these files
+        let bad = dir.join("board.json.damaged-20261225-000000");
+        std::fs::write(&bad, b"x").unwrap();
+        sweep_leftovers(&dir, &b).unwrap();
+        assert_eq!(left(), all);
+        std::fs::remove_file(&bad).unwrap();
+        // written after the board file: its card may not be saved yet
+        std::thread::sleep(Duration::from_millis(20));
+        put("bbbbbbbbbbbb.png");
+        sweep_leftovers(&dir, &b).unwrap();
+        assert_eq!(
+            left(),
+            ["0123456789ab.png", "bbbbbbbbbbbb.png", "notes.png"]
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_outline_leaves_the_cards_in_it_their_clicks() {
+        let mut card = item("a", "", 100.0);
+        (card.pos, card.size) = ([50.0, 50.0], [100.0, 50.0]);
+        let mut line = item("b", "", 0.0);
+        (line.pos, line.size) = ([0.0, 0.0], [300.0, 200.0]);
+        line.what = shape("", Look::Outline);
+        let mut items = vec![card, line];
+        let (on, off) = (Pos2::new(60.0, 60.0), Pos2::new(10.0, 10.0));
+        assert!(card_inside(&items, 1, on));
+        assert!(!card_inside(&items, 1, off));
+        // drawn on a picture bigger than it: the outline is the one to take
+        items[0].size = [400.0, 400.0];
+        assert!(!card_inside(&items, 1, on));
+        // a filled box covers what is under it
+        items[0].size = [100.0, 50.0];
+        items[1].what = shape("", Look::Square);
+        assert!(!card_inside(&items, 1, on));
+    }
+
+    #[test]
+    fn the_view_follows_a_new_shape() {
+        let r =
+            |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h));
+        let view = r(0.0, 0.0, 100.0, 100.0);
+        assert_eq!(scrolled_to(view, r(10.0, 10.0, 20.0, 20.0)), view);
+        assert_eq!(
+            scrolled_to(view, r(10.0, 95.0, 20.0, 20.0)),
+            r(0.0, 15.0, 100.0, 100.0)
+        );
+        assert_eq!(
+            scrolled_to(view, r(-30.0, 10.0, 20.0, 20.0)),
+            r(-30.0, 0.0, 100.0, 100.0)
+        );
+        // bigger than the view: its top left
+        assert_eq!(
+            scrolled_to(view, r(50.0, 50.0, 400.0, 400.0)),
+            r(50.0, 50.0, 100.0, 100.0)
+        );
+    }
+
+    #[test]
     fn sorting_leaves_the_drawing_where_it_is() {
         let mut items = vec![
             Item {
@@ -4157,7 +4512,7 @@ mod tests {
             name: "Groups".into(),
             items: vec![
                 item("a", "2024-01-01 09:00", 100.0),
-                grouped("g2", "2026-01-01 00:00", 2),
+                grouped("g2", "2028-01-01 00:00", 2),
                 item("b", "2025-01-01 09:00", 100.0),
                 grouped("g1", "2024-06-01 00:00", 2),
                 item("c", "2027-01-01 09:00", 100.0),
@@ -4178,6 +4533,8 @@ mod tests {
             .unwrap();
         assert!(at("a") < open && open < at("g1"));
         assert_eq!(h.matches("<div class=\"box\"").count(), 1, "one box: {h}");
+        // the dates of all cards, also with the latest one inside a group
+        assert!(h.contains("2024-01-01 – 2028-01-01"), "{h}");
         assert!(
             h[at("g2")..at("b")].contains("</div>"),
             "the box ends with the group"

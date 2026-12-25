@@ -51,12 +51,19 @@ pub(crate) fn keep_on_monitors(pos: [f32; 2], size: [f32; 2], mons: &[[f32; 4]])
     }
 }
 
+/// How far up and left of the pointer a new note opens, so it is under the hand (the
+/// extension's "New note" does the same).
+pub(crate) const UNDER_HAND: [f32; 2] = [40.0, 20.0];
+
 /// A new note whole on the monitor nearest its spot (`mons` as in [`keep_on_monitors`]):
 /// from the eye on a bottom bar it opened with only its header above the screen edge.
 pub(crate) fn fit_on_monitor(pos: [f32; 2], size: [f32; 2], mons: &[[f32; 4]]) -> [f32; 2] {
+    // nearest to the pointer, not to the corner put up and left of it: that one can be on
+    // the next monitor
+    let [x, y] = [pos[0] + UNDER_HAND[0], pos[1] + UNDER_HAND[1]];
     let away = |m: &&[f32; 4]| {
-        let dx = (m[0] - pos[0]).max(pos[0] - (m[0] + m[2])).max(0.0);
-        let dy = (m[1] - pos[1]).max(pos[1] - (m[1] + m[3])).max(0.0);
+        let dx = (m[0] - x).max(x - (m[0] + m[2])).max(0.0);
+        let dy = (m[1] - y).max(y - (m[1] + m[3])).max(0.0);
         dx * dx + dy * dy
     };
     match mons.iter().min_by(|a, b| away(a).total_cmp(&away(b))) {
@@ -189,7 +196,9 @@ pub fn wait_for_key() {
         match crate::crypt::init() {
             Ok(()) => return,
             Err(e @ (crate::crypt::KeyError::Missing | crate::crypt::KeyError::WrongKey)) => {
-                elog!("nero-notes: {e}; restore it with `nero-notes restore-key <recovery code>`");
+                elog!(
+                    "nero-notes: {e}; restore it with `nero-notes restore-key` (it asks for the recovery code)"
+                );
                 std::process::exit(KEY_EXIT);
             }
             // asking or trying again cannot help: stop, and keep systemd from restarting
@@ -433,6 +442,11 @@ struct NoteApp {
     xid: Option<u32>,
     /// When the note's workspace was last looked up (see `track_window`).
     workspace_checked: Option<Instant>,
+    /// False: the saved workspace did not exist yet at the start (GNOME makes them as they
+    /// fill), so the note landed on another one, `landed_on`. The saved one is kept until
+    /// the note is moved.
+    workspace_there: bool,
+    landed_on: Option<u32>,
     /// A Ctrl+drag of a grouped note: the note moves the whole group itself.
     group_move: Option<x11::GroupMove>,
     /// Reopened on the other workspace setting: the new process (its "exited" flag)
@@ -456,6 +470,10 @@ impl NoteApp {
             .ok();
         let opacity = store::read_note_opacity().unwrap_or(1.0);
         let history = crate::history::History::new(&(note.text.clone(), note.color));
+        let workspace_there = note.all_workspaces
+            || note
+                .workspace
+                .is_none_or(|w| x11::desktop_count().is_none_or(|n| w < n));
         Self {
             saved: note.clone(),
             note,
@@ -476,6 +494,8 @@ impl NoteApp {
             opacity_checked: Some((Instant::now(), settings_time)),
             xid: None,
             workspace_checked: None,
+            workspace_there,
+            landed_on: None,
             group_move: None,
             reopening: None,
             hide_seen,
@@ -634,7 +654,8 @@ impl NoteApp {
         if let Some((text, color)) = to {
             self.note.text = text;
             self.note.color = color;
-        } else if self.history.track(&now, false) {
+            ctx.set_visuals(note_visuals(color));
+        } else if self.history.track(&now, /* hold = */ false) {
             ctx.request_repaint_after(Duration::from_millis(1100));
         }
     }
@@ -665,7 +686,10 @@ impl NoteApp {
                 .is_none_or(|t| t.elapsed() > Duration::from_secs(5))
         {
             self.workspace_checked = Some(Instant::now());
-            if let Some(n) = x11::desktop_of(win) {
+            if let Some(n) = x11::desktop_of(win)
+                && (self.workspace_there || *self.landed_on.get_or_insert(n) != n)
+            {
+                self.workspace_there = true;
                 self.note.workspace = Some(n);
             }
         }
@@ -1222,6 +1246,11 @@ mod tests {
         assert_eq!(
             fit_on_monitor([3000.0, 1300.0], size, &mons),
             [3000.0, 840.0]
+        );
+        // the pointer just inside the second monitor, the corner still on the first
+        assert_eq!(
+            fit_on_monitor([2540.0, 100.0], size, &mons),
+            [2560.0, 100.0]
         );
         // fits already: left alone
         assert_eq!(fit_on_monitor([100.0, 100.0], size, &mons), [100.0, 100.0]);

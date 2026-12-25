@@ -73,6 +73,8 @@ impl<T: Clone + PartialEq> History<T> {
     /// The state one step back (pending edits count as a step), or None.
     pub fn undo(&mut self, now: &T) -> Option<T> {
         let to = if *now != self.base {
+            // a new edit, only not a step yet: it ends the steps forward too
+            self.redo.clear();
             self.base.clone()
         } else {
             self.undo.pop_back()?
@@ -193,6 +195,22 @@ mod tests {
         assert_eq!(h.redo(&0), Some(2));
         assert_eq!(h.undo(&2), Some(0));
         assert_eq!(h.undo(&0), None);
+    }
+
+    #[test]
+    fn a_pending_edit_ends_the_steps_forward() {
+        let mut t = Instant::now();
+        let mut h = History::new(&0);
+        for v in 1..=3 {
+            step(&mut h, v, &mut t);
+        }
+        assert_eq!(h.undo(&3), Some(2));
+        assert_eq!(h.undo(&2), Some(1));
+        h.track_at(&50, false, t); // pending
+        assert_eq!(h.undo(&50), Some(1));
+        assert_eq!(h.redo(&1), Some(50));
+        // not 3, which came after the 2 that was undone
+        assert_eq!(h.redo(&50), None);
     }
 
     #[test]

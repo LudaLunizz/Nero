@@ -88,7 +88,7 @@ impl ksni::Tray for Tray {
         }
     }
     fn activate(&mut self, _x: i32, _y: i32) {
-        show_hide(self.0.notes > 0, true, false);
+        show_hide(self.0.notes > 0, /* n = */ true, /* b = */ false);
     }
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         vec![
@@ -101,7 +101,9 @@ impl ksni::Tray for Tray {
             CheckmarkItem {
                 label: "Notes".into(),
                 checked: self.0.notes > 0,
-                activate: Box::new(|t: &mut Self| show_hide(t.0.notes > 0, true, false)),
+                activate: Box::new(|t: &mut Self| {
+                    show_hide(t.0.notes > 0, /* n = */ true, /* b = */ false)
+                }),
                 ..Default::default()
             }
             .into(),
@@ -116,7 +118,7 @@ impl ksni::Tray for Tray {
                     {
                         elog!("nero-notes: tray: cannot turn the board on: {e}");
                     }
-                    show_hide(t.0.board, false, true)
+                    show_hide(t.0.board, /* n = */ false, /* b = */ true)
                 }),
                 ..Default::default()
             }
