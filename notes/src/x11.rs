@@ -311,14 +311,12 @@ pub fn monitor_named(name: &str) -> Option<[f32; 4]> {
     let k = scale_factor() as f32;
     r.monitors.iter().find_map(|m| {
         let n = conn.get_atom_name(m.name).ok()?.reply().ok()?.name;
-        (!name.is_empty() && n == name.as_bytes()).then(|| {
-            [
-                m.x as f32 / k,
-                m.y as f32 / k,
-                m.width as f32 / k,
-                m.height as f32 / k,
-            ]
-        })
+        (!name.is_empty() && n == name.as_bytes()).then_some([
+            m.x as f32 / k,
+            m.y as f32 / k,
+            m.width as f32 / k,
+            m.height as f32 / k,
+        ])
     })
 }
 
