@@ -132,6 +132,8 @@ pub enum Effect {
     Raise { id: u64 },
     /// The workspace OSD on a monitor.
     Osd { monitor: i64, text: String },
+    /// Nothing on `monitor` to give the keyboard to: no window has it then.
+    Unfocus { monitor: i64 },
     /// Write the state file soon (JS waits a moment and asks for [`state_text`]).
     Save,
     /// Set GNOME's `num-workspaces`.
@@ -264,8 +266,10 @@ pub fn current_of(model: &Model, facts: &Facts, monitor: i64) -> i64 {
 
 /// A new window (fresh) or one that was there when Nero started. Windows on all
 /// workspaces are tracked too, and left alone while they are: GNOME can take them
-/// off all workspaces later without a new window.
-pub fn track(mut model: Model, facts: &Facts, id: u64, fresh: bool) -> Step {
+/// off all workspaces later without a new window. `keep` = the virtual workspace it
+/// had a moment ago, when GNOME switched Nero off and on again (all windows are on the
+/// visible workspace then).
+pub fn track(mut model: Model, facts: &Facts, id: u64, fresh: bool, keep: Option<i64>) -> Step {
     let Some(w) = facts.win(id) else {
         return step(model, vec![]);
     };
@@ -273,7 +277,11 @@ pub fn track(mut model: Model, facts: &Facts, id: u64, fresh: bool) -> Step {
         return step(model, vec![]);
     }
     let cur = current_of(&model, facts, w.monitor);
-    let vw = ws::adopt(w.real.unwrap_or(VISIBLE), cur, model.config.count());
+    let count = model.config.count();
+    let vw = keep.map_or_else(
+        || ws::adopt(w.real.unwrap_or(VISIBLE), cur, count),
+        |k| k.clamp(0, count - 1),
+    );
     model.vw.insert(id, vw);
     let effects = if fresh {
         place_effects(&model, facts, id)
@@ -450,7 +458,7 @@ pub fn switch(
 
     if let Some(id) = focus_window {
         effects.push(Effect::Focus { id });
-    } else if facts.focus_monitor == Some(monitor) {
+    } else if facts.focus_monitor.is_none_or(|m| m == monitor) {
         let real_after = |w: &WinFact| {
             moves
                 .iter()
@@ -466,9 +474,12 @@ pub fn switch(
             .filter(|w| model.vw.contains_key(&w.id) && !w.on_all)
             .filter(|w| w.monitor == monitor && !w.minimized && real_after(w) == Some(VISIBLE))
             .max_by_key(|w| w.stack);
-        if let Some(w) = top {
-            effects.push(Effect::Raise { id: w.id });
-        }
+        effects.push(match top {
+            Some(w) => Effect::Raise { id: w.id },
+            // nothing came in: else Mutter gives the keyboard to a window of another
+            // monitor, and the next workspace key would switch that one
+            None => Effect::Unfocus { monitor },
+        });
     }
     if model.config.show_osd {
         effects.push(Effect::Osd {
@@ -704,7 +715,7 @@ mod tests {
     fn tracked(f: &Facts) -> Model {
         let mut m = init(None, Config::default());
         for w in &f.windows {
-            m = track(m, f, w.id, false).model;
+            m = track(m, f, w.id, false, None).model;
         }
         m
     }
@@ -879,11 +890,11 @@ mod tests {
         m.current.insert("DP-1".into(), 2);
         // a new window on DP-1, opened on the visible workspace: joins 2, stays visible
         f.windows.push(fact(2, 0, 0));
-        let out = track(m, &f, 2, true);
+        let out = track(m, &f, 2, true, None);
         assert_eq!(out.model.vw[&2], 2);
         assert!(out.effects.is_empty());
         // tracking twice changes nothing
-        assert_eq!(track(out.model.clone(), &f, 2, true).model, out.model);
+        assert_eq!(track(out.model.clone(), &f, 2, true, None).model, out.model);
     }
 
     #[test]
@@ -926,7 +937,7 @@ mod tests {
         assert_eq!(m.current["DP-1"], 3);
         // a bigger count later keeps it there: no jump to the old workspace 6
         let f = facts(vec![fact(1, 0, 0)]);
-        let mut m = track(m, &f, 1, false).model;
+        let mut m = track(m, &f, 1, false, None).model;
         assert_eq!(m.vw[&1], 3);
         let mut config = m.config.clone();
         config.count = 8;

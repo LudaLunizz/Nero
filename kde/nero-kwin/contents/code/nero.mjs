@@ -18,4 +18,3 @@ export function call(fn, ...args) {
 
 // Plain {x, y, width, height} from anything rect-like (QML rects are live).
 export const plainRect = (r) => (r ? { x: r.x, y: r.y, width: r.width, height: r.height } : r);
-export const plainRects = (rs) => rs.map(plainRect);

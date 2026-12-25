@@ -77,7 +77,8 @@ pub fn parse_net_dev(text: &str) -> (i64, i64) {
 fn fmt_rate(x: f64) -> String {
     if x < 0.05 {
         "0.0".into()
-    } else if x < 10.0 {
+    } else if x < 9.95 {
+        // (from there on one decimal would round to "10.0", a character wider)
         format!("{x:.1}")
     } else {
         format!("{x:.0}")
@@ -166,11 +167,6 @@ pub fn parse_nvidia(text: &str) -> Option<(String, String)> {
 pub fn number(s: &str) -> Option<String> {
     let s = s.trim();
     (!s.is_empty() && s.len() <= 6 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.to_string())
-}
-
-/// Hardware monitor names that carry the CPU's temperature.
-pub fn is_cpu_hwmon(name: &str) -> bool {
-    cpu_hwmon_rank(name).is_some()
 }
 
 /// How good a hardware monitor is for the CPU temperature: 0 = the CPU's own
@@ -307,7 +303,12 @@ mod tests {
         );
         assert_eq!(number(" 7\n"), Some("7".into()));
         assert_eq!(number("<b>"), None);
-        assert!(is_cpu_hwmon("k10temp\n") && !is_cpu_hwmon("nvme"));
+        assert_eq!(cpu_hwmon_rank("k10temp\n"), Some(0));
+        assert_eq!(cpu_hwmon_rank("nvme"), None);
+        assert_eq!(
+            (fmt_rate(9.94), fmt_rate(9.96)),
+            ("9.9".into(), "10".into())
+        );
         assert!(cpu_hwmon_rank("coretemp") < cpu_hwmon_rank("acpitz"));
         assert_eq!(cpu_hwmon_rank("acpitz\n"), Some(1));
         assert_eq!(

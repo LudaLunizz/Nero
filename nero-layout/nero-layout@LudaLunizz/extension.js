@@ -15,6 +15,7 @@
 // between calls without being read.
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
+import GioUnix from 'gi://GioUnix';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -150,13 +151,25 @@ function autostartEntries() {
                     exec = GLib.shell_parse_argv(get('Exec') ?? '')[1]?.[0] ?? null;
                 } catch { // lint-allow(empty-catch): no or unparsable Exec line leaves exec null
                 }
-                out.push({name, hidden: get('Hidden') === 'true', enabled: get('X-GNOME-Autostart-enabled') !== 'false', exec});
+                // not for this desktop (OnlyShowIn, NotShowIn), or its program is not there
+                const here = GioUnix.DesktopAppInfo.new_from_keyfile(kf)?.get_show_in(null) ?? false;
+                out.push({name, hidden: get('Hidden') === 'true', enabled: here && get('X-GNOME-Autostart-enabled') !== 'false', exec});
             } catch (e) {
                 log(`autostart entry ${name} skipped: ${e.message}`);
             }
         }
     }
     return out;
+}
+
+// A restore cut off by a screen lock or a "rebase" (see _pause), else null.
+let paused = null;
+
+// Takes it; null too when Nero Layout was switched off by hand since.
+function takePaused() {
+    const p = paused;
+    paused = null;
+    return p && (p.locked || GLib.get_monotonic_time() - p.at < 5_000_000) ? p : null;
 }
 
 export default class NeroLayout extends Extension {
@@ -166,6 +179,9 @@ export default class NeroLayout extends Extension {
         this._restoreReg = null; // the window-created hook of a running restore
         this._wait = null; // a Registry while waiting for nero-workspaces
         this._watched = new WeakSet(); // windows with an 'unmanaging' handler (_watchGone)
+        this._unplaced = new Set(); // windows opened in this restore that found no place
+        this._login = false; // the login restore still has to start
+        this._timers = null; // when the running restore starts the missing apps and ends (monotonic, us)
         // GNOME Shell does not call disable() when enable() throws: undo it here,
         // or the save timer and the settings handlers would stay connected.
         try {
@@ -205,6 +221,7 @@ export default class NeroLayout extends Extension {
         const atLogin = call('lyAtLogin', !!globalThis[DONE_FLAG], !!Main.layoutManager._startingUp,
             readText('/proc/self/stat'), readText('/proc/uptime'));
         globalThis[DONE_FLAG] = true;
+        const resume = takePaused();
         if (atLogin && start.hasSaved) {
             // keep the layout of the last session apart, in case the new one is not wanted
             try {
@@ -212,7 +229,14 @@ export default class NeroLayout extends Extension {
             } catch (e) {
                 log(`no copy of the last layout: ${e.message}`);
             }
-            this._whenWorkspacesReady(() => this._startRestore(file, /* manual = */ false));
+            this._loginRestore(file);
+        } else if (resume) {
+            if (resume.model) {
+                this._model = resume.model;
+                this._runRestore(resume.run, resume.launchMs, resume.endMs);
+            } else {
+                this._loginRestore(file);
+            }
         }
         this._api = Gio.DBusExportedObject.wrapJSObject(API_IFACE, new WindowApi(() => this._monitors(), () => this._standby));
         this._api.export(Gio.DBus.session, API_PATH);
@@ -224,6 +248,7 @@ export default class NeroLayout extends Extension {
         // first: a window left in standby would keep its real picture hidden
         this._standby?.destroy();
         this._standby = null;
+        this._pause();
         // the rest runs also when the core call throws (a broken wasm): no timer or
         // handler may outlive the extension
         try {
@@ -239,6 +264,26 @@ export default class NeroLayout extends Extension {
         this._saveTimer = 0;
         this._model = null;
         this._settings = null;
+    }
+
+    // The restore at login, once the workspaces are there.
+    _loginRestore(file) {
+        this._login = true;
+        this._whenWorkspacesReady(() => {
+            this._login = false;
+            this._startRestore(file, /* manual = */ false);
+        });
+    }
+
+    // GNOME switches this extension off at a screen lock (and off and on at once to
+    // "rebase" it): a restore that still runs goes on when it is enabled again.
+    _pause() {
+        const now = GLib.get_monotonic_time();
+        const left = t => Math.max(0, Math.round((t - now) / 1000));
+        const what = this._login ? {}
+            : this._timers && {model: this._model, run: this._timers.run, launchMs: left(this._timers.launch), endMs: left(this._timers.end)};
+        if (what)
+            paused = {...what, at: now, locked: Main.sessionMode.currentMode !== 'user'};
     }
 
     // Window standby only while the setting is on; turning it off wakes every window.
@@ -333,6 +378,13 @@ export default class NeroLayout extends Extension {
         }
     }
 
+    // Nero Workspaces wrote which workspace each monitor shows: the layout with it.
+    // Not before the login restore: only a few windows are open then.
+    saveLayout() {
+        if (this._model && !this._login)
+            this._save(/* force = */ false);
+    }
+
     _loadText() {
         return readText(stateFile().get_path());
     }
@@ -347,9 +399,16 @@ export default class NeroLayout extends Extension {
         this._model = start.model;
         if (start.run === null)
             return;
-        const run = start.run;
         log(`restoring ${start.count} windows (saved ${start.savedAt})`);
+        this._runRestore(start.run, this._settings.get_uint('launch-delay') * 1000, this._settings.get_uint('restore-seconds') * 1000);
+    }
 
+    // The restore `run` of the model: the windows there are and those that open, the apps
+    // still missing after launchMs, the end after endMs.
+    _runRestore(run, launchMs, endMs) {
+        const now = GLib.get_monotonic_time();
+        this._timers = {run, launch: now + launchMs * 1000, end: now + endMs * 1000};
+        this._unplaced.clear();
         for (const w of global.display.sort_windows_by_stacking(global.display.list_all_windows()))
             this._claim(w);
         const hooks = this._restoreReg = new Registry();
@@ -368,8 +427,8 @@ export default class NeroLayout extends Extension {
             hooks.connect(actor, 'destroy', () => hooks.disconnectObject(actor));
         });
         if (this._settings.get_boolean('launch-apps'))
-            this._later(this._settings.get_uint('launch-delay') * 1000, () => this._launchMissing(run));
-        this._later(this._settings.get_uint('restore-seconds') * 1000, () => this._endRestore(run));
+            this._later(launchMs, () => this._launchMissing(run));
+        this._later(endMs, () => this._endRestore(run));
     }
 
     // Marks w as gone when it starts closing, so a timeout that still holds it
@@ -381,6 +440,10 @@ export default class NeroLayout extends Extension {
         const id = this._reg.connect(w, 'unmanaging', () => {
             w._neroLayoutGone = true;
             this._reg?.disconnect(w, id);
+            this._unplaced.delete(w);
+            // a splash gives its place back: for the main window, open already
+            if (this._restoreReg && this._unplaced.size)
+                this._later(100, () => [...this._unplaced].forEach(x => this._claim(x)));
         });
     }
 
@@ -391,6 +454,8 @@ export default class NeroLayout extends Extension {
         const out = call('lyRestoreEnd', this._model, run);
         this._model = out.model;
         if (out.ended) {
+            this._timers = null;
+            this._unplaced.clear();
             // also the windows that have not drawn their first frame yet: nothing to wait for any more
             this._restoreReg?.destroy();
             this._restoreReg = null;
@@ -410,8 +475,13 @@ export default class NeroLayout extends Extension {
             return;
         }
         this._model = out.model;
-        if (out.run === null)
+        if (out.run === null) {
+            // no place free (yet), see _watchGone
+            if (this._restoreReg && this._watched.has(w))
+                this._unplaced.add(w);
             return;
+        }
+        this._unplaced.delete(w);
         const id = idOf(w);
         this._place(w, null);
         this._restack(id);

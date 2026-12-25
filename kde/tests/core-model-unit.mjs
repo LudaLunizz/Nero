@@ -271,6 +271,7 @@ test("claim_takes_the_best_free_place_once", () => {
   // a short `used` list from JS does not trap, and still lists every saved app as missing
   const short = clone(c2.model);
   short.restore.used = [];
+  short.restore.came = [];
   short.claimed = [];
   eq(I.missingApps(short), ["b.desktop"]);
   ok(I.claim(short, claimWin(10, "b.desktop", "x")).run !== null, "short used");

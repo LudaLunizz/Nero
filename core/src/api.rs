@@ -49,7 +49,18 @@ fn share(v: f64, total: f64) -> f64 {
     if total <= 0.0 {
         return 0.0;
     }
-    (v / total * 1000.0).round() / 1000.0
+    round3(v / total)
+}
+
+fn round3(v: f64) -> f64 {
+    (v * 1000.0).round() / 1000.0
+}
+
+/// Start and size as shares. The end is rounded, not the size: rounded apart they can
+/// add up to 1.001, and `place` would refuse the spot `list` just gave.
+fn shares(from: f64, size: f64, total: f64) -> (f64, f64) {
+    let a = share(from, total);
+    (a, round3(share(from + size, total) - a))
 }
 
 /// The app windows (what a taskbar shows), in the order given (JS sends
@@ -62,16 +73,18 @@ pub fn list(wins: &[Win], monitors: &[Monitor]) -> Vec<Listed> {
                 .ok()
                 .and_then(|i| monitors.get(i));
             let wa = m.map_or(w.frame, |m| m.work_area);
+            let (x, width) = shares(w.frame.x - wa.x, w.frame.width, wa.width);
+            let (y, height) = shares(w.frame.y - wa.y, w.frame.height, wa.height);
             Listed {
                 id: w.id,
                 title: w.title.clone(),
                 app: w.app.clone(),
                 connector: m.and_then(|m| m.connector.clone()),
                 workspace: w.workspace,
-                x: share(w.frame.x - wa.x, wa.width),
-                y: share(w.frame.y - wa.y, wa.height),
-                width: share(w.frame.width, wa.width),
-                height: share(w.frame.height, wa.height),
+                x,
+                y,
+                width,
+                height,
                 maximized: w.maximized,
                 fullscreen: w.fullscreen,
                 minimized: w.minimized,
@@ -243,6 +256,18 @@ mod tests {
             y,
             width: w,
             height: h,
+        }
+    }
+
+    #[test]
+    fn place_takes_every_spot_list_gives() {
+        for (x, width) in [(800.0, 1760.0), (32.0, 2528.0), (853.0, 1707.0)] {
+            let mut w = win(1, true);
+            w.monitor = 0;
+            w.frame = Rect::new(x, 32.0, width, 1408.0);
+            let l = &list(&[w], &mons())[0];
+            let s = spot("DP-1", l.x, l.y, l.width, l.height);
+            assert!(place(&pw(), &s, &mons()).is_ok(), "{x} + {width}");
         }
     }
 

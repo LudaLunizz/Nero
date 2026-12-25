@@ -22,6 +22,7 @@ let hooked = false; // a restore runs: new windows are claimed
 let nextId = 1;
 const ids = new Map(); // window -> id, for the core and the API
 const known = new Set(); // the windows KWin manages now
+const unplaced = new Set(); // opened during the restore, no saved place was free
 
 const log = (msg) => env.log(`nero: ${msg}`);
 const idOf = (w) => {
@@ -190,17 +191,20 @@ function save(force, done = () => {}) {
 // ---- restoring ----
 
 // manual: restore now in a running session (windows already open are placed again).
+// True when there was something to restore.
 function startRestore(file, manual) {
-  if (!model) return;
+  if (!model) return false;
   const st = call("lyRestoreStart", model, file, cfg.skip, manual);
   model = st.model;
-  if (st.run === null) return;
+  if (st.run === null) return false;
   const run = st.run;
+  unplaced.clear();
   log(`restoring ${st.count} windows (saved ${st.savedAt})`);
   for (const w of stacking()) claim(w);
   hooked = true;
   if (cfg.launchApps) later(cfg.launchDelay * 1000, () => launchMissing(run));
   later(cfg.restoreSeconds * 1000, () => endRestore(run));
+  return true;
 }
 
 // run: only if that restore is still the current one.
@@ -208,7 +212,10 @@ function endRestore(run) {
   if (!model) return;
   const out = call("lyRestoreEnd", model, run);
   model = out.model;
-  if (out.ended) hooked = false;
+  if (out.ended) {
+    hooked = false;
+    unplaced.clear();
+  }
 }
 
 function claim(w) {
@@ -221,7 +228,11 @@ function claim(w) {
     return;
   }
   model = out.model;
-  if (out.run === null) return;
+  if (out.run === null) {
+    if (hooked) unplaced.add(w);
+    return;
+  }
+  unplaced.delete(w);
   const id = idOf(w), run = out.run;
   place(w, null);
   restack(id);
@@ -363,8 +374,7 @@ const API_LATER = {
   restoreNow(a, done) {
     session("Load", [], (text) => {
       try {
-        startRestore(JSON.parse(text).file, true);
-        done(null);
+        done(startRestore(JSON.parse(text).file, true) ? null : "no saved layout to restore");
       } catch (e) {
         done(e);
       }
@@ -437,6 +447,7 @@ export function stop() {
   model = null;
   ids.clear();
   known.clear();
+  unplaced.clear();
   env = null;
 }
 
@@ -457,4 +468,7 @@ export function added(w) {
 export function removed(w) {
   known.delete(w);
   ids.delete(w);
+  unplaced.delete(w);
+  // a splash gives its place back when it closes: for the main window, open already
+  if (hooked && unplaced.size) later(100, () => [...unplaced].forEach(claim));
 }

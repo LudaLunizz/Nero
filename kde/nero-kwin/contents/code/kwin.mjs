@@ -114,8 +114,9 @@ function watch(w) {
     if (drag.outline) env.preview.hide();
     drag = null;
     // Escape: KWin put the window back where the drag started, so it stays there
+    // (one that was in a tile gets its frame back later, but its tile at once)
     const f = w.frameGeometry;
-    if (!d.rect || (f.x === start.x && f.y === start.y && f.width === start.width && f.height === start.height)) return;
+    if (!d.rect || w.tile || (f.x === start.x && f.y === start.y && f.width === start.width && f.height === start.height)) return;
     setFrame(w, d.rect);
     // a shut drag held on the top row fills the screen (GNOME's Ctrl-drag, user 18 Dec)
     if (fill && w.maximizable) w.setMaximize(true, true);
@@ -173,6 +174,9 @@ export function start(e) {
   env.workspace.windowAdded.connect(added);
   env.workspace.windowRemoved.connect(removed);
   setDim(cfg.promptDim);
+  // at login the scripts start before KWin has loaded its effects: ask once more
+  const mine = env;
+  env.timer(10000, false, () => { if (env === mine) setDim(cfg.promptDim); });
   const helpers = { rect: rect, windows: windows, setFrame: setFrame };
   layout.start(env, helpers);
   tiling.start(env, helpers, () => cfg);

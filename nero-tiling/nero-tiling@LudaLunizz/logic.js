@@ -7,7 +7,8 @@ import { call } from "./nero.js";
 // workspace 0's pick for the monitor, else the first layout. null when there
 // are no layouts.
 export function layoutFor(layouts, selected, ws, mon) {
-  const id = selected[ws]?.[mon] ?? selected[0]?.[mon];
+  // "" = no pick there (withSelected fills up with it)
+  const id = selected[ws]?.[mon] || selected[0]?.[mon];
   return layouts.find((l) => l.id === id) ?? layouts[0] ?? null;
 }
 

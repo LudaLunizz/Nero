@@ -34,8 +34,11 @@ import {call} from './nero.js';
 import {makeLog, connectorOf, Registry} from './helpers.js';
 import {writeScrollPlugin} from './scrollSpeed.js';
 
+const LAYOUT_UUID = 'nero-layout@LudaLunizz';
 const DTP_UUID = 'dash-to-panel@jderose9.github.com';
 const VISIBLE = 0;
+const SCROLL_STEP_MS = 150; // GNOME's own pause between two steps of the wheel
+const REBASE_US = 5_000_000; // GNOME re-enables an extension it "rebases" at once
 const CONFIG_KEYS = ['workspaces-per-monitor', 'wrap-around', 'show-osd', 'scroll-threshold', 'scroll-cooldown-ms'];
 
 const stateFile = () => Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_state_dir(), 'nero', 'workspaces.json']));
@@ -72,6 +75,7 @@ export default class NeroWorkspaces extends Extension {
         this._reg = new Registry({tag: 'nero-workspaces', later: {add: laterAdd, remove: laterRemove}});
         this._moving = 0;
         this._saveId = 0;
+        this._keyAt = null; // {monitor, pointer}: the empty workspace the last key went to
         // a later cancelled by an earlier disable() never cleared it
         this._snapping = false;
         // GNOME Shell does not call disable() when enable() throws: undo what was
@@ -97,6 +101,7 @@ export default class NeroWorkspaces extends Extension {
         this._apply(start); // GNOME's number of workspaces
         this._patchAnimation();
         this._bindKeys();
+        this._takeOverScroll();
         this._setupSwipe();
         this._writeScrollPlugin();
 
@@ -110,6 +115,10 @@ export default class NeroWorkspaces extends Extension {
         }));
         reg.connect(display, 'window-entered-monitor', (_d, _m, w) => this._onMonitor(w));
         reg.connect(wm, 'active-workspace-changed', () => this._onActiveChanged());
+        reg.connect(display, 'notify::focus-window', () => {
+            if (display.focus_window)
+                this._keyAt = null;
+        });
         for (const key of CONFIG_KEYS)
             reg.connect(this._settings, `changed::${key}`, () => this._onConfigChanged());
         reg.connect(this._settings, 'changed::three-finger-swipe', () => this._setupSwipe());
@@ -125,8 +134,12 @@ export default class NeroWorkspaces extends Extension {
             if (ext.uuid === DTP_UUID)
                 this._hookPanels();
         });
-        for (const actor of global.get_window_actors())
-            this._track(actor.meta_window, /* fresh = */ false);
+        const now = GLib.get_monotonic_time();
+        for (const actor of global.get_window_actors()) {
+            const w = actor.meta_window, had = w._neroVw;
+            delete w._neroVw;
+            this._track(w, /* fresh = */ false, had && now - had.at < REBASE_US ? had.vw : null);
+        }
         this._apply(call('wsReconcile', this._model, this._facts()));
         if (wm.get_active_workspace_index() !== VISIBLE)
             this._onActiveChanged();
@@ -145,11 +158,17 @@ export default class NeroWorkspaces extends Extension {
             this._saveState();
         this._unhookPanels();
         this._unbindKeys();
+        this._giveBackScroll();
         this._teardownSwipe();
         this._unpatchAnimation();
         // Put every window back on the visible workspace, so nothing is lost
         // when Nero is switched off, then give GNOME its own settings back.
         if (this._model) {
+            // GNOME "rebases" us (off and on at once) when an extension enabled before
+            // us goes, also at a screen lock: enable() then puts the windows back
+            const at = GLib.get_monotonic_time();
+            for (const [w, vw] of this._vw)
+                w._neroVw = {vw, at};
             try {
                 this._doEffects(call('wsDisable', this._model, this._facts()));
             } catch (e) {
@@ -177,6 +196,13 @@ export default class NeroWorkspaces extends Extension {
         };
     }
 
+    // The window a workspace goes by: a dialog is not tracked, the window it belongs to is.
+    _owner(w, ids = this._ids) {
+        while (w && !ids.has(w))
+            w = w.get_transient_for();
+        return w ?? null;
+    }
+
     // What the core needs to know about GNOME right now. `extra` is a window
     // that is being tracked and has no id in the maps yet: [window, id].
     _facts(extra = null) {
@@ -201,7 +227,7 @@ export default class NeroWorkspaces extends Extension {
         return {
             monitors: Array.from({length: n}, (_, i) => connectorOf(i, '')),
             windows,
-            focus: byWin.get(fw) ?? null,
+            focus: byWin.get(this._owner(fw, byWin)) ?? null,
             focusMonitor: fw ? fw.get_monitor() : null,
             currentMonitor: global.display.get_current_monitor(),
         };
@@ -230,6 +256,12 @@ export default class NeroWorkspaces extends Extension {
                 break;
             case 'raise':
                 w?.activate(time);
+                break;
+            case 'unfocus':
+                // now, before the windows that go are hidden: Mutter would hand the
+                // keyboard to a window of another monitor then
+                global.display.unset_input_focus(time);
+                this._keyAt = {monitor: e.monitor, pointer: global.display.get_current_monitor()};
                 break;
             case 'osd':
                 Main.osdWindowManager.showOne(e.monitor, Gio.ThemedIcon.new('view-paged-symbolic'), e.text);
@@ -339,6 +371,9 @@ export default class NeroWorkspaces extends Extension {
         } catch (e) {
             log(`could not save state: ${e}`);
         }
+        // the workspace numbers in Nero Layout's file only mean something next to the
+        // workspaces shown: both files from the same moment
+        Main.extensionManager.lookup(LAYOUT_UUID)?.stateObj?.saveLayout?.();
     }
 
     // For the shell tests: connector -> workspace shown, window -> virtual workspace.
@@ -357,13 +392,13 @@ export default class NeroWorkspaces extends Extension {
         return w && !w.is_override_redirect() && TRACKED_TYPES.has(w.get_window_type()) && !w.get_transient_for();
     }
 
-    _track(w, fresh) {
+    _track(w, fresh, keep = null) {
         if (this._ids.has(w) || !this._trackable(w))
             return;
         // the core call first: if it throws, nothing is connected (a later
         // _track would otherwise connect the signals a second time)
         const id = this._nextId;
-        const out = call('wsTrack', this._model, this._facts([w, id]), id, fresh);
+        const out = call('wsTrack', this._model, this._facts([w, id]), id, fresh, keep);
         this._nextId++;
         this._ids.set(w, id);
         this._wins.set(id, w);
@@ -553,8 +588,42 @@ export default class NeroWorkspaces extends Extension {
 
     _onKey(window, binding) {
         const w = window ?? global.display.focus_window;
-        const monitor = w ? w.get_monitor() : global.display.get_current_monitor();
-        this._apply(call('wsKey', this._model, this._facts(), binding.get_name(), monitor, this._ids.get(w) ?? null));
+        const pointer = global.display.get_current_monitor();
+        // no window has the keyboard: on from the empty workspace the last key went to,
+        // unless the pointer went to another monitor since
+        const at = this._keyAt?.pointer === pointer ? this._keyAt.monitor : pointer;
+        const monitor = w ? w.get_monitor() : at;
+        this._apply(call('wsKey', this._model, this._facts(), binding.get_name(), monitor, this._ids.get(this._owner(w)) ?? null));
+    }
+
+    // ---- GNOME's own workspace scroll ---------------------------------------
+
+    // Super + wheel, and the wheel in the overview and on Activities: GNOME would go to
+    // the next real workspace, a parking place here. The monitor under the pointer steps.
+    _takeOverScroll() {
+        const {UP, DOWN, LEFT, RIGHT} = Clutter.ScrollDirection;
+        const steps = new Map([[UP, -1], [LEFT, -1], [DOWN, 1], [RIGHT, 1]]);
+        let waiting = false;
+        this._wmScroll = event => {
+            const delta = event.type() === Clutter.EventType.SCROLL ? steps.get(event.get_scroll_direction()) : undefined;
+            if (waiting || !delta)
+                return Clutter.EVENT_PROPAGATE;
+            waiting = true;
+            this._reg.timeout(SCROLL_STEP_MS, () => {
+                waiting = false;
+            });
+            this.stepMonitor(global.display.get_current_monitor(), delta);
+            return Clutter.EVENT_STOP;
+        };
+        this._oldWmScroll = Main.wm.handleWorkspaceScroll;
+        Main.wm.handleWorkspaceScroll = this._wmScroll;
+    }
+
+    _giveBackScroll() {
+        // only ours: one put on top of it later stays
+        if (this._wmScroll && Main.wm.handleWorkspaceScroll === this._wmScroll)
+            Main.wm.handleWorkspaceScroll = this._oldWmScroll;
+        this._wmScroll = null;
     }
 
     // ---- Dash to Panel scroll ----------------------------------------------
