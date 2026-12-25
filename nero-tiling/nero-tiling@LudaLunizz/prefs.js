@@ -8,6 +8,7 @@
 import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
+import GioUnix from 'gi://GioUnix';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
@@ -102,7 +103,7 @@ function appScreensGroup(page, settings) {
         rows.forEach(r => g.remove(r));
         const map = settings.get_value('app-screens').deepUnpack();
         rows = Object.entries(map).sort().map(([id, connector]) => {
-            const info = Gio.DesktopAppInfo.new(id);
+            const info = GioUnix.DesktopAppInfo.new(id);
             const row = new Adw.ActionRow({title: GLib.markup_escape_text(info?.get_display_name() ?? id, -1), subtitle: `Screen ${connector}`});
             const remove = new Gtk.Button({icon_name: 'user-trash-symbolic', valign: Gtk.Align.CENTER, css_classes: ['flat'], tooltip_text: 'Forget this screen'});
             remove.connect('clicked', () => {
@@ -192,7 +193,7 @@ export default class NeroTilingPrefs extends ExtensionPreferences {
             count._how.set_label(`${n}`);
         };
         layouts.add(count);
-        layouts.add(infoRow('Pick a layout for a screen', 'Tray icon, click a layout under that screen', 'For the current workspace.'));
+        layouts.add(infoRow('Pick a layout for a screen', 'Tray icon, click a layout under that screen', 'For the current workspace; with Nero Workspaces for every workspace of that screen.'));
         layouts.add(infoRow('Edit or delete layouts', 'Tray icon › Edit Layouts...', 'Open, move ‹ ›, delete, or + for a new one.'));
         layouts.add(infoRow('Which layouts a screen offers', 'Tray icon › Edit Layouts..., the screen numbers under a layout', 'Lit = offered on that screen. All lit = every screen.'));
         layouts.add(infoRow('Make a new layout', 'Tray icon › New Layout...'));

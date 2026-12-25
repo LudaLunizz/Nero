@@ -262,7 +262,14 @@ export default class NeroTiling extends Extension {
       if (w.get_window_type() !== Meta.WindowType.NORMAL || w.is_skip_taskbar() || w.get_monitor() === mon) continue;
       w.move_to_monitor(mon);
       // a menu Dash to Panel kept from before a disable still calls this
-      if (this._on("enable-autotiling")) this._autoTile(w);
+      if (!this._on("enable-autotiling")) continue;
+      // a moment later: Nero Workspaces first puts a parked window on its workspace there
+      const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
+        this._timers.delete(id);
+        if (w.get_compositor_private()) this._autoTile(w);
+        return GLib.SOURCE_REMOVE;
+      });
+      this._timers.add(id);
     }
   }
 
@@ -443,14 +450,17 @@ export default class NeroTiling extends Extension {
       if (holdStep(h, p, ctrl && h.dir === "up") !== was || flip) this._arm(h, ctrl);
     }
     if (d.holdOnly) return GLib.SOURCE_CONTINUE;
-    if (!d.moved && Math.hypot(x - d.start.x, y - d.start.y) > 4) {
-      d.moved = true;
-      const orig = this._on("restore-original-size") ? d.w._neroOrig : null;
+    if (Math.hypot(x - d.start.x, y - d.start.y) > 4) d.moved = true;
+    // the size from before the tile; Mutter takes none while the window is still maximized
+    if (d.moved && !d.sized && !isMax(d.w) && !d.w.is_fullscreen()) {
+      d.sized = true;
+      d.orig = d.w._neroOrig ?? null;
       d.w._neroOrig = null;
-      if (orig) {
-        const r = restoreRect(plain(d.w.get_frame_rect()), orig, p);
+      if (d.orig && this._on("restore-original-size")) {
+        const r = restoreRect(plain(d.w.get_frame_rect()), d.orig, p);
         d.w.move_resize_frame(/* user_op = */ true, r.x, r.y, r.width, r.height);
         d.startFrame = r;
+        d.fromMax = false;
       }
     }
     d.max = false;
@@ -640,7 +650,14 @@ export default class NeroTiling extends Extension {
     if (this._resize?.w === w) return this._endResize();
     const d = this._drag;
     this._stopDrag();
-    if (!d || d.w !== w || !d.target) return;
+    if (!d || d.w !== w) return;
+    // Escape (the button is still down): Mutter put the window back, so it stays there
+    if (global.get_pointer()[2] & Clutter.ModifierType.BUTTON1_MASK) {
+      if (d.orig) w._neroOrig = d.orig;
+      return;
+    }
+    // a click without a move is no drop
+    if (!d.target || !d.moved) return;
     // a maximized window dragged sideways onto another screen stays maximized in Mutter
     if (!d.max && isMax(w)) w.get_maximized ? w.unmaximize(Meta.MaximizeFlags.BOTH) : w.unmaximize();
     if (!tileable(w)) return;

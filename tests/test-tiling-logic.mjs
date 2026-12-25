@@ -149,6 +149,7 @@ eq("withSelected new workspace row copies workspace 0", withSelected([["a", "b"]
 eq("withSelected new monitor", withSelected([["a"]], 0, 2, "c"), [["a", "", "c"]]);
 eq("withSelected fresh install", withSelected([], 0, 1, "B"), [["", "B"]]);
 eq("withSelected fresh install: monitor 0 keeps the first layout", layoutFor(L, withSelected([], 0, 1, "rows"), 0, 0).id, "half");
+eq("layoutFor: an empty pick falls back to workspace 0", layoutFor(L, [["rows"], [""]], 1, 0).id, "rows");
 const before = [["a", "b"]];
 withSelected(before, 0, 0, "z");
 eq("withSelected leaves its input alone", before, [["a", "b"]]);

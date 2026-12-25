@@ -50,6 +50,8 @@ pub struct Restore {
     pub used: Vec<bool>,
     /// (window id, index in `saved`) of every window that took a saved place.
     pub placed: Vec<(u64, usize)>,
+    /// Every index in `saved` a window took, also when that window was closed since.
+    pub came: Vec<usize>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -420,6 +422,7 @@ pub fn restore_start(
         used: vec![false; count],
         saved,
         placed: vec![],
+        came: vec![],
     });
     RestoreStart {
         model,
@@ -528,6 +531,9 @@ pub fn claim(mut model: Model, w: &ClaimWin, others: Option<&[ClaimWin]>) -> Cla
     };
     r.used[i] = true;
     r.placed.push((w.id, i));
+    if !r.came.contains(&i) {
+        r.came.push(i);
+    }
     let run = r.run;
     model.claimed.insert(w.id);
     ClaimOut {
@@ -655,9 +661,10 @@ pub fn place(model: &Model, facts: &PlaceFacts, run: Option<u64>) -> Vec<Action>
         if let Some(spot) = &e.spot {
             let rect = layout::from_spot(spot, &facts.monitors[m].work_area);
             // after a monitor move the frame is not known here: always set it then.
-            // Not for one saved maximized: the saved frame is the maximized one and
-            // would become its normal size.
-            if !any_max && !fullscreen && !e.maximized && (moved || rect != w.frame) {
+            // Not for one saved maximized or fullscreen: the saved frame fills the
+            // monitor and would become its normal size.
+            let filled = e.maximized || e.fullscreen;
+            if !any_max && !fullscreen && !filled && (moved || rect != w.frame) {
                 out.push(Action::MoveResize { rect });
             }
         }
@@ -717,7 +724,8 @@ pub fn restack(model: &Model, wins: &[StackWin], id: u64) -> Vec<u64> {
         .collect()
 }
 
-/// The apps of saved windows no window took (yet).
+/// The apps of saved windows no window took (yet). A place that had a window in this
+/// restore does not count: closed since, it stays closed.
 pub fn missing_apps(model: &Model) -> Vec<String> {
     let Some(r) = &model.restore else {
         return vec![];
@@ -728,7 +736,7 @@ pub fn missing_apps(model: &Model) -> Vec<String> {
     r.saved
         .iter()
         .enumerate()
-        .filter(|(i, _)| !r.used.get(*i).copied().unwrap_or(false))
+        .filter(|(i, _)| !r.used.get(*i).copied().unwrap_or(false) && !r.came.contains(i))
         .map(|(_, e)| e.app.clone())
         .filter(|a| seen.insert(a.clone()))
         .collect()
@@ -1052,6 +1060,7 @@ mod tests {
         // a short `used` list from JS does not trap
         let mut short = c2.model.clone();
         short.restore.as_mut().unwrap().used.clear();
+        short.restore.as_mut().unwrap().came.clear();
         short.claimed.clear();
         // and it still lists the apps of every saved window as missing
         assert_eq!(missing_apps(&short), vec!["b.desktop".to_string()]);
@@ -1390,6 +1399,39 @@ mod tests {
             place(&claimed(e), &other, None),
             vec![Action::ToMonitor { monitor: 0 }, Action::Maximize]
         );
+    }
+
+    #[test]
+    fn place_saved_fullscreen_keeps_the_normal_size() {
+        let mut e = snapshot(&[snap("a.desktop", "A", 0)], &SnapOpts::default()).remove(0);
+        e.fullscreen = true;
+        let facts = PlaceFacts {
+            window: place_win(1, 1),
+            n_workspaces: 5,
+            monitors: monitors(),
+        };
+        assert_eq!(
+            place(&claimed(e), &facts, None),
+            vec![Action::ToMonitor { monitor: 0 }]
+        );
+    }
+
+    #[test]
+    fn an_app_closed_during_the_restore_stays_closed() {
+        let entries = snapshot(
+            &[snap("a.desktop", "A", 0), snap("b.desktop", "B", 0)],
+            &SnapOpts::default(),
+        );
+        let (a, b) = (
+            claim_win(1, "a.desktop", "A"),
+            claim_win(2, "b.desktop", "B"),
+        );
+        let m = claim(restoring(&entries), &a, Some(std::slice::from_ref(&a))).model;
+        assert_eq!(missing_apps(&m), ["b.desktop"]);
+        // a is closed before b opens: its place is free again, but it is not started
+        let m = claim(m, &b, Some(std::slice::from_ref(&b))).model;
+        assert_eq!(m.restore.as_ref().unwrap().used, [false, true]);
+        assert!(missing_apps(&m).is_empty());
     }
 
     #[test]

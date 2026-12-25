@@ -68,4 +68,3 @@ export function call(fn, ...args) {
 // Plain {x, y, width, height} from anything rect-like (Mtk.Rectangle too, whose
 // fields JSON.stringify cannot see).
 export const plainRect = (r) => (r ? { x: r.x, y: r.y, width: r.width, height: r.height } : r);
-export const plainRects = (rs) => rs.map(plainRect);

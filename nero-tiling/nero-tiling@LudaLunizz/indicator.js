@@ -1,5 +1,5 @@
 // The tray icon: per monitor, its layouts as small pictures; a click makes
-// it that monitor's layout on the current workspace. Under them: Edit
+// it that monitor's layout on the current workspace (all of its own with Nero Workspaces). Under them: Edit
 // Layouts..., New Layout... and a gear for the settings window. While the editor is open the menu is Menu
 // (back to the layout list), Info, Save and Cancel. The menu is rebuilt each
 // time it opens, so it always shows the current monitors and layouts.

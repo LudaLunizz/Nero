@@ -211,6 +211,7 @@ function randModel() {
     const saved = Array.from({ length: int(0, 6) }, randEntry);
     const r = { run: chance(0.8) ? m.run ?? 0 : int(0, 5), saved };
     maybe(r, "used", Array.from({ length: Math.max(0, saved.length + int(-2, 1)) }, () => chance(0.3)), 0.9);
+    if (saved.length) maybe(r, "came", saved.map((_, i) => i).filter(() => chance(0.2)), 0.3);
     maybe(r, "placed", Array.from({ length: int(0, 4) }, () => [id(), int(0, saved.length + 1)]), 0.9);
     m.restore = r;
   } else maybe(m, "restore", null, 0.5);
@@ -268,10 +269,11 @@ function handEdit(f) {
   return f;
 }
 // damage at the text level: truncated, a flipped char, garbage, nesting, escapes
+// (toWellFormed: a cut can split an emoji, and text read from a file never holds half of one)
 function damageText(t) {
   switch (int(0, 11)) {
-    case 0: return t.slice(0, int(0, t.length));
-    case 1: { const i = int(0, Math.max(0, t.length - 1)); return t.slice(0, i) + pick(["x", "}", "]", ",", '"', "\\", "\u0001", " ", "0"]) + t.slice(i + 1); }
+    case 0: return t.slice(0, int(0, t.length)).toWellFormed();
+    case 1: { const i = int(0, Math.max(0, t.length - 1)); return (t.slice(0, i) + pick(["x", "}", "]", ",", '"', "\\", "\u0001", " ", "0"]) + t.slice(i + 1)).toWellFormed(); }
     case 2: return t + pick(["x", " ", "\n", "}", ",", "\t\r\n"]);
     case 3: return "\ufeff" + t;
     case 4: return t.replace('"app": "', '"app": "dup.desktop", "app": "');
@@ -358,7 +360,18 @@ const gens = {
       w.title = chance(0.5) ? e.title : title();
     }
     maybe(w, "live", chance(0.9), 0.95);
-    return [m, w];
+    if (chance(0.3)) return chance(0.5) ? [m, w] : [m, w, null];
+    // every window now, as nero-layout sends it: some placed ones, some of the same app
+    const all = [w, ...(m.restore?.placed ?? []).filter(() => chance(0.6)).map((p) => Object.assign({ id: p[0] }, randSnapWin(mons), { live: true })),
+      ...Array.from({ length: int(0, 4) }, () => {
+        const o = Object.assign({ id: id() }, randSnapWin(mons), { live: chance(0.9) });
+        if (m.restore?.saved?.length && chance(0.7)) {
+          const e = pick(m.restore.saved);
+          Object.assign(o, { app: chance(0.7) ? w.app : e.app, normal: true, skipTaskbar: false, transient: false, title: chance(0.7) ? e.title : title() });
+        }
+        return o;
+      })];
+    return [m, w, all];
   },
   lyPlace: () => {
     const m = randModel();
@@ -698,7 +711,7 @@ function session() {
   for (const [a, t] of queue) {
     if (chance(0.15)) continue; // that app did not come back
     const w = open(a, t);
-    const claim = step("lyClaim", (S) => [S.model, Object.assign({ id: w.id }, snapOf(w), { live: w.live })]);
+    const claim = step("lyClaim", (S) => [S.model, Object.assign({ id: w.id }, snapOf(w), { live: w.live }), wins.map((x) => Object.assign({ id: x.id }, snapOf(x), { live: x.live }))]);
     keep(claim);
     if (claim[0].run !== null) {
       cov.claimed++;

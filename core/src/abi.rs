@@ -144,6 +144,7 @@ fn dispatch(f: &str, a: &[Value]) -> Res {
             &arg(a, 1, "facts")?,
             arg(a, 2, "id")?,
             arg(a, 3, "fresh")?,
+            opt(a, 4, "keep", None)?,
         )),
         "wsUntrack" => ok(wm::untrack(arg(a, 0, "model")?, arg(a, 1, "id")?)),
         "wsPlace" => ok(wm::place(

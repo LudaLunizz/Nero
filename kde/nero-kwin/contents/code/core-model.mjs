@@ -377,7 +377,7 @@ const FitWin = struct("FitWin", [field("windowType", STR), field("monitor", I64)
 const SpotDe = struct("Spot", ["fx", "fy", "fw", "fh"].map((k) => field(k, F64)));
 const EntryDe = struct("Entry", [field("app", STR), field("title", STR), optField("connector", STR), optField("spot", SpotDe), field("workspace", I64),
   ...bools(["sticky", "maximized", "fullscreen", "minimized", "above"])]);
-const RestoreDe = struct("Restore", [field("run", U64, zero), field("saved", VEC(EntryDe), empty), field("used", VEC(BOOL), empty), field("placed", VEC(TUPLE2(U64, USIZE)), empty)]);
+const RestoreDe = struct("Restore", [field("run", U64, zero), field("saved", VEC(EntryDe), empty), field("used", VEC(BOOL), empty), field("placed", VEC(TUPLE2(U64, USIZE)), empty), field("came", VEC(USIZE), empty)]);
 const ModelDe = struct("Model", [field("lastWritten", OPT(STR), none), field("lastCount", USIZE, zero), field("pendingShrink", OPT(STR), none),
   field("restore", OPT(RestoreDe), none), field("run", U64, zero), field("claimed", U64SET, empty)]);
 const SnapWinFields = [optField("app", STR), ...bools(["normal", "skipTaskbar", "transient"], no), field("title", STR, blank), field("monitor", I64), optField("connector", STR),
@@ -870,7 +870,7 @@ function restoreStart(model, file, skip, manual) {
   if (!saved.length) return { model, run: null, count: 0, savedAt };
   model.run += 1;
   const run = model.run, count = saved.length;
-  model.restore = { run, saved, used: saved.map(() => false), placed: [] };
+  model.restore = { run, saved, used: saved.map(() => false), placed: [], came: [] };
   return { model, run, count, savedAt };
 }
 
@@ -910,6 +910,7 @@ function claim(model, w, others) {
   if (i === null) return nothing();
   r.used[i] = true;
   r.placed.push([w.id, i]);
+  if (!r.came.includes(i)) r.came.push(i);
   model.claimed.push(w.id);
   model.claimed.sort(byNumber);
   return { model, run: r.run };
@@ -952,8 +953,8 @@ function layoutPlace(model, facts, run) {
     if (e.spot !== null) {
       const rect = fromSpot(e.spot, facts.monitors[m].workArea);
       // after a monitor move the frame is not known here: always set it then
-      // not for one saved maximized: its saved frame would become its normal size
-      if (!anyMax && !fullscreen && !e.maximized && (moved || !rectEq(rect, w.frame))) out.push({ do: "moveResize", rect: outRect(rect) });
+      // not for one saved maximized or fullscreen: its saved frame would become its normal size
+      if (!anyMax && !fullscreen && !e.maximized && !e.fullscreen && (moved || !rectEq(rect, w.frame))) out.push({ do: "moveResize", rect: outRect(rect) });
     }
   }
   if (e.maximized && !maximized) out.push({ do: "maximize" });
@@ -986,7 +987,8 @@ function restack(model, wins, id) {
     .map((p) => p[0]);
 }
 
-/** The apps of saved windows no window took (yet), each once. */
+/** The apps of saved windows no window took (yet), each once. A place that had a window
+ * in this restore does not count: closed since, it stays closed. */
 function missingApps(model) {
   const r = model.restore;
   if (r === null) return [];
@@ -994,7 +996,7 @@ function missingApps(model) {
   const out = [];
   // a short `used` list from JS: an entry past its end was not taken yet
   r.saved.forEach((e, i) => {
-    if (r.used[i] === true || seen.has(e.app)) return;
+    if (r.used[i] === true || r.came.includes(i) || seen.has(e.app)) return;
     seen.add(e.app);
     out.push(e.app);
   });
@@ -1034,7 +1036,13 @@ function launchPlan(model, run, apps, autostart) {
 
 // ---- api.rs: the window API (io.github.LudaLunizz.Nero.Windows) ---------------
 
-const share = (v, total) => (total <= 0 ? 0 : round((v / total) * 1000) / 1000);
+const round3 = (v) => round(v * 1000) / 1000;
+const share = (v, total) => (total <= 0 ? 0 : round3(v / total));
+/** Start and size as shares; the end is rounded, not the size (see api.rs). */
+const shares = (from, size, total) => {
+  const a = share(from, total);
+  return [a, round3(share(from + size, total) - a)];
+};
 
 /** The app windows (what a taskbar shows), in the order given, with their place
  * as shares of the work area. */
@@ -1044,16 +1052,18 @@ function list(wins, monitors) {
     .map((w) => {
       const m = w.monitor >= 0 && w.monitor < monitors.length ? monitors[w.monitor] : null;
       const wa = m ? m.workArea : w.frame;
+      const [x, width] = shares(w.frame.x - wa.x, w.frame.width, wa.width);
+      const [y, height] = shares(w.frame.y - wa.y, w.frame.height, wa.height);
       return {
         id: w.id,
         title: w.title,
         app: w.app,
         connector: m ? m.connector : null,
         workspace: w.workspace,
-        x: fin(share(w.frame.x - wa.x, wa.width)),
-        y: fin(share(w.frame.y - wa.y, wa.height)),
-        width: fin(share(w.frame.width, wa.width)),
-        height: fin(share(w.frame.height, wa.height)),
+        x: fin(x),
+        y: fin(y),
+        width: fin(width),
+        height: fin(height),
         maximized: w.maximized,
         fullscreen: w.fullscreen,
         minimized: w.minimized,
