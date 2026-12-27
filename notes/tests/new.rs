@@ -1,5 +1,6 @@
-//! `nero-notes new` reports a note that cannot open. No display variables are passed,
-//! so no window can open and the real data and keyring are never reached.
+//! `nero-notes new` reports a note that cannot open. Its data folder sits under a plain
+//! file, so the note stops before the keyring, and the bus points nowhere, so the real
+//! keyring is never reached (by default it is found through /run/user/<uid>/bus).
 
 use std::process::Command;
 
@@ -8,11 +9,17 @@ fn new_fails_when_the_note_cannot_open() {
     // lint-allow(fixed-temp-path): the name ends in the pid and the folder is removed at the end
     let dir = std::env::temp_dir().join(format!("nero-notes-new-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("file"), "").unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_nero-notes"))
         .arg("new")
         .env_clear()
         .env("HOME", &dir)
-        .env("NERO_NOTES_DATA_DIR", dir.join("data"))
+        .env("NERO_NOTES_DATA_DIR", dir.join("file/data"))
+        .env("XDG_RUNTIME_DIR", &dir)
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path={}", dir.join("no-bus").display()),
+        )
         .env("PATH", "/usr/bin:/bin")
         .output()
         .unwrap();
