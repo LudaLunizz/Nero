@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0246"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0247"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -39,24 +39,21 @@ inside the shell with zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.46
+## What's new in 0.2.47
 
-**Undo and redo in the notes and on the board** (#230, PR #231), **and the fixes
-of a full review** (#232, PR #233).
+**The fixes of a code review** (#235, #236, PR #237).
 
-- Ctrl+Z and Ctrl+Shift+Z (or Ctrl+Y) step back and forward through the last 100
-  changes, while the note or the board is open.
-- Board: cards inside an outline can be clicked, and pictures and files no card
-  uses any more are cleaned up.
-- Notes: a damaged key check file no longer locks you out, and a typo in
-  settings.json no longer loses your settings.
-- Workspaces: the keys work with a dialog open, and Super + wheel steps the
-  monitor under the pointer.
-- Layout: a restore goes on after a screen lock.
-- Tiling: Escape and a plain click no longer tile, and a window dragged out of
-  maximized gets its old size back.
+- `nero-notes new` exits 1 with "the new note did not open" when the note
+  stops at once (no key, no display), instead of saying it worked.
+- `nero` ignores a relative `XDG_*` folder and uses the default, as the XDG
+  spec says; nero-session and nero-notes already did.
+- KDE: a call the Nero script took but did not answer in 5 s now says it may
+  still happen, instead of asking whether Nero is on.
+- `nero --help` lists the exit codes.
+- The GNOME extensions are the same as in 0.2.46 apart from the core build
+  number.
 
-[Release notes 0.2.46](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.46) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
+[Release notes 0.2.47](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.47) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
 
 ---
 
@@ -321,7 +318,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.46.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.47.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
