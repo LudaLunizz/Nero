@@ -3,7 +3,7 @@ name = "nero-mcp"
 version = "0.2.46"
 edition = "2024"
 license = "MIT"
-description = "MCP server (stdio) for Nero's window API: lets an AI client list, place, focus and close GNOME windows through nero-layout's D-Bus interface"
+description = "MCP server (stdio) for Nero's window API: lets an AI client list, place, focus, maximize, unmaximize and minimize windows (close only with --allow-close) on GNOME (nero-layout) or KDE Plasma (nero-session)"
 publish = false
 
 [dependencies]

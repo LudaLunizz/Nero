@@ -20,7 +20,6 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// Open one note window. `id == None` creates a new note (optionally at `at`).
 /// A saved position moved back so that a corner of the note is still on the desktop
 /// (`desk`: its width and height): at least 60 px across and 40 px down are in view.
 pub(crate) fn keep_on_desktop(pos: [f32; 2], size: [f32; 2], desk: (i32, i32)) -> [f32; 2] {
@@ -81,6 +80,7 @@ pub(crate) fn keep_on_screen(pos: [f32; 2], size: [f32; 2]) -> [f32; 2] {
     crate::x11::monitors_points().map_or(p, |m| keep_on_monitors(p, size, &m))
 }
 
+/// Open one note window. `id == None` creates a new note (optionally at `at`).
 pub fn run_note(id: Option<String>, at: Option<[f32; 2]>) -> eframe::Result {
     // a Hide from now on counts, also one while this note still starts (keyring, window)
     let hide_seen = marker_time(HIDE_MARKER);

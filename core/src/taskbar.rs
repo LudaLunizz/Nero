@@ -19,7 +19,7 @@ pub const DCONF_PATH: &str = "/org/gnome/shell/extensions/dash-to-panel/";
 pub enum Task {
     /// Set up the taskbar; the Argos buttons go to `monitor` if given.
     Setup { monitor: Option<String> },
-    /// Load the Dash to Panel settings saved by the last setup.
+    /// Put back what the setups since the last undo changed, as recorded at the first one.
     Undo,
 }
 
