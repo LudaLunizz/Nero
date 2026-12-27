@@ -34,7 +34,8 @@ const POLL: Duration = Duration::from_secs(20);
 const ANSWER: Duration = Duration::from_secs(5);
 const NO_SCRIPT: &str = "Nero's KWin script did not answer: is \"Nero\" on in System Settings > \
                          Window Management > KWin Scripts?";
-const NO_ANSWER: &str = "Nero's KWin script took the call but did not answer in 5 s; it may still happen.";
+const NO_ANSWER: &str =
+    "Nero's KWin script took the call but did not answer in 5 s; it may still happen.";
 
 const HELP: &str = "nero-session: Nero's helper on KDE Plasma
 
@@ -86,8 +87,12 @@ impl Hub {
             Ok(Ok(Err(e))) => Err(fdo::Error::Failed(e)),
             _ => {
                 // a call the script took may still be done: do not send the caller to the settings
-                let taken = lock(&self.pending).remove(&id).is_some_and(|(_, taken)| taken);
-                Err(fdo::Error::Failed(if taken { NO_ANSWER } else { NO_SCRIPT }.into()))
+                let taken = lock(&self.pending)
+                    .remove(&id)
+                    .is_some_and(|(_, taken)| taken);
+                Err(fdo::Error::Failed(
+                    if taken { NO_ANSWER } else { NO_SCRIPT }.into(),
+                ))
             }
         }
     }
