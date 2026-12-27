@@ -4,7 +4,8 @@
 //!   - it owns io.github.LudaLunizz.Nero and serves the window API there (the
 //!     Nero.Windows interface GNOME Shell serves for nero-mcp) by handing each call
 //!     to the script, which long-polls `Next` and answers with `Reply`;
-//!   - it reads and writes ~/.local/state/nero/layout.json for the script;
+//!   - it reads and writes $XDG_STATE_HOME/nero/layout.json (default
+//!     ~/.local/state/nero/layout.json) for the script;
 //!   - it tells the script whether this is a login, and starts apps for it.
 //!
 //! ```text

@@ -4,7 +4,8 @@
 //! only maps tools to D-Bus methods.
 //!
 //! ```text
-//! nero-mcp                  list, place, focus, maximize, minimize
+//! nero-mcp                  list_windows, list_monitors, place_window, window_action
+//!                           (focus, maximize, unmaximize, minimize)
 //! nero-mcp --allow-close    also the close_window tool
 //! ```
 
