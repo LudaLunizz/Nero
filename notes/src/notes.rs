@@ -101,7 +101,7 @@ pub fn run_note(id: Option<String>, at: Option<[f32; 2]>) -> eframe::Result {
     wait_for_key();
     // a short wait: a reopen (workspace setting) holds the note's
     // lock for a moment, and a note started then took that for "already open"
-    let lock = match lock_note(&dir.join(format!("{id}.lock")), Duration::from_millis(1500)) {
+    let lock = match lock_note(&store::note_lock_path(&id), Duration::from_millis(1500)) {
         Some(l) => l,
         None => return Ok(()), // already open in another process
     };
@@ -113,7 +113,7 @@ pub fn run_note(id: Option<String>, at: Option<[f32; 2]>) -> eframe::Result {
         // lock file goes with it), so do not bring it back empty
         elog!("nero-notes: note {id} does not exist");
         // the lock file this run made: the note file is gone, so nothing else needs it
-        remove_lock(&dir.join(format!("{id}.lock")));
+        remove_lock(&store::note_lock_path(&id));
         drop(lock);
         return Ok(());
     } else {
@@ -264,7 +264,7 @@ pub fn open_all(all: bool, notes: bool, board: bool) -> usize {
         // already open (its window holds the lock): a new process would only find the
         // lock taken and exit, and "Opened N" would count it. Not a hidden one: that is
         // one fading out after a hide just now, and its new process waits for the lock.
-        if !note.hidden && is_open(&store::notes_dir().join(format!("{}.lock", note.id))) {
+        if !note.hidden && is_open(&store::note_lock_path(&note.id)) {
             continue;
         }
         if spawn_self(&["note", &note.id]).is_ok() {
@@ -367,7 +367,7 @@ pub(crate) fn open_notes() -> usize {
     let dir = store::notes_dir();
     store::note_ids_in(&dir)
         .iter()
-        .filter(|id| is_open(&dir.join(format!("{id}.lock"))))
+        .filter(|id| is_open(&store::note_lock_path(id)))
         .count()
 }
 
@@ -724,7 +724,7 @@ impl NoteApp {
                                 }
                             }
                             // its lock file too, while it is still held
-                            remove_lock(&store::notes_dir().join(format!("{}.lock", self.note.id)));
+                            remove_lock(&store::note_lock_path(&self.note.id));
                             self.gone = true;
                             ui.ctx().send_viewport_cmd(ViewportCommand::Close);
                         }
@@ -855,7 +855,7 @@ impl NoteApp {
     /// The reopen did not happen: take the note back (lock, old setting) and show why.
     fn reopen_failed(&mut self, ctx: &egui::Context, why: &str) {
         self.reopening = None;
-        let lock_path = store::notes_dir().join(format!("{}.lock", self.note.id));
+        let lock_path = store::note_lock_path(&self.note.id);
         // a moment's wait: whoever held it (the new window on its way out)
         // lets go soon
         match lock_note(&lock_path, Duration::from_millis(1500)) {
@@ -900,7 +900,7 @@ impl NoteApp {
         // a lock held elsewhere = the new window has it (a probe that gets it lets go at
         // once): the fallback where X cannot tell (a --wayland note is no X client)
         let lock_taken = || {
-            let lock_path = store::notes_dir().join(format!("{}.lock", self.note.id));
+            let lock_path = store::note_lock_path(&self.note.id);
             File::options()
                 .write(true)
                 .open(&lock_path)
