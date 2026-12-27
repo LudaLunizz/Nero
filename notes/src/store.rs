@@ -572,6 +572,11 @@ pub fn note_path(id: &str) -> PathBuf {
     notes_dir().join(format!("{id}.json"))
 }
 
+/// The file a note's process holds a lock on while the note is open.
+pub fn note_lock_path(id: &str) -> PathBuf {
+    notes_dir().join(format!("{id}.lock"))
+}
+
 /// A note id must be a plain file stem (no path tricks from the command line).
 pub fn valid_note_id(id: &str) -> bool {
     !id.is_empty()
