@@ -36,6 +36,8 @@ const HELP: &str = "nero: Nero's command line tool
                                              Ubuntu Dock, the Argos script, the split extension)
   nero --version
 
+Exit status: 0 done, 1 failed (also: nothing to undo), 2 wrong arguments.
+
 Needs Dash to Panel (and Argos for the system monitor) from extensions.gnome.org.";
 
 fn main() {
