@@ -609,7 +609,11 @@ fn relative_xdg_dirs_are_ignored() {
         .env("PATH", "/usr/bin:/bin")
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     // the spec says a relative XDG value is invalid: HOME's fallback, not the current folder
     assert!(home.join(".cache/argos-sysmon").is_dir());
     assert_eq!(fs::read_dir(&cwd).unwrap().count(), 0);
