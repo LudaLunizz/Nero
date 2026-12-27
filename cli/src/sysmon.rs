@@ -18,8 +18,9 @@ fn home() -> PathBuf {
 /// Never falls back to /tmp: another user could pre-create the folder and plant state.
 fn state_dir() -> PathBuf {
     let base = std::env::var_os("XDG_RUNTIME_DIR")
-        .filter(|v| !v.is_empty())
         .map(PathBuf::from)
+        // the XDG spec: a relative value is invalid and is ignored
+        .filter(|p| p.is_absolute())
         .unwrap_or_else(|| home().join(".cache"));
     base.join("argos-sysmon")
 }
@@ -69,7 +70,7 @@ fn write_atomic(path: &Path, text: &str) {
     }
 }
 
-/// Two whole numbers from a state file, or None (anything else is ignored).
+/// `n` whole numbers from a state file, or None (anything else is ignored).
 fn read_numbers(path: &Path, n: usize) -> Option<Vec<i64>> {
     let text = read(path)?;
     let v: Vec<i64> = text

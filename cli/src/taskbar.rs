@@ -25,8 +25,9 @@ fn home() -> PathBuf {
 
 fn xdg(var: &str, fallback: &str) -> PathBuf {
     std::env::var_os(var)
-        .filter(|v| !v.is_empty())
         .map(PathBuf::from)
+        // the XDG spec: a relative value is invalid and is ignored
+        .filter(|p| p.is_absolute())
         .unwrap_or_else(|| home().join(fallback))
 }
 
