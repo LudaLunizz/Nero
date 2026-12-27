@@ -176,10 +176,22 @@ fn main() {
             if let Some(xy) = xy.as_deref() {
                 a.extend(["--at", xy]);
             }
-            match notes::spawn_self(&a) {
-                Ok(()) => Ok(()),
+            let mut child = match notes::self_cmd(&a).and_then(|mut c| c.spawn()) {
+                Ok(c) => c,
                 Err(e) => fail(&format!("cannot open a new note: {e}")),
+            };
+            // the note says why on the shared stderr; a quick failure (no key, no display)
+            // also has to show in the exit status, the eye only warns on that.
+            // shortcut: a failure after the wait (a key prompt dismissed later) still exits 0
+            let until = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+            while std::time::Instant::now() < until {
+                match child.try_wait() {
+                    Ok(Some(st)) if !st.success() => fail("the new note did not open"),
+                    Ok(Some(_)) | Err(_) => break,
+                    Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+                }
             }
+            Ok(())
         }
         Some("board") => match notes::spawn_self(&["board-window"]) {
             Ok(()) => Ok(()),
