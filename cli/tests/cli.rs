@@ -594,3 +594,23 @@ fn sysmon_asks_nvidia_smi_at_most_every_few_seconds() {
     let asked = fs::read_to_string(home.join("smi.log")).unwrap();
     assert_eq!(asked.lines().count(), 1, "{asked}");
 }
+
+#[test]
+fn relative_xdg_dirs_are_ignored() {
+    let home = tmp("relxdg");
+    let cwd = home.join("cwd");
+    fs::create_dir_all(&cwd).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_nero"))
+        .arg("sysmon")
+        .current_dir(&cwd)
+        .env_clear()
+        .env("HOME", &*home)
+        .env("XDG_RUNTIME_DIR", "run")
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    // the spec says a relative XDG value is invalid: HOME's fallback, not the current folder
+    assert!(home.join(".cache/argos-sysmon").is_dir());
+    assert_eq!(fs::read_dir(&cwd).unwrap().count(), 0);
+}
