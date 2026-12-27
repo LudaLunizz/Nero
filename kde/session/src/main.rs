@@ -34,6 +34,7 @@ const POLL: Duration = Duration::from_secs(20);
 const ANSWER: Duration = Duration::from_secs(5);
 const NO_SCRIPT: &str = "Nero's KWin script did not answer: is \"Nero\" on in System Settings > \
                          Window Management > KWin Scripts?";
+const NO_ANSWER: &str = "Nero's KWin script took the call but did not answer in 5 s; it may still happen.";
 
 const HELP: &str = "nero-session: Nero's helper on KDE Plasma
 
@@ -54,7 +55,8 @@ struct Hub {
     next_id: AtomicU64,
     tx: mpsc::UnboundedSender<(u64, String)>,
     rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<(u64, String)>>,
-    pending: Mutex<HashMap<u64, oneshot::Sender<Answer>>>,
+    /// Each waiting call's answer channel, and whether the script took it yet.
+    pending: Mutex<HashMap<u64, (oneshot::Sender<Answer>, bool)>>,
     /// Counts `Next` calls: a new one ends the one before (its script may be gone).
     polls: watch::Sender<u64>,
 }
@@ -75,7 +77,7 @@ impl Hub {
     async fn ask(&self, method: &str, args: Value) -> fdo::Result<String> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
-        lock(&self.pending).insert(id, tx);
+        lock(&self.pending).insert(id, (tx, false));
         let call = json!({"id": id, "method": method, "args": args}).to_string();
         // cannot fail: the hub holds the receiver
         let _ = self.tx.send((id, call));
@@ -83,8 +85,9 @@ impl Hub {
             Ok(Ok(Ok(v))) => Ok(v),
             Ok(Ok(Err(e))) => Err(fdo::Error::Failed(e)),
             _ => {
-                lock(&self.pending).remove(&id);
-                Err(fdo::Error::Failed(NO_SCRIPT.into()))
+                // a call the script took may still be done: do not send the caller to the settings
+                let taken = lock(&self.pending).remove(&id).is_some_and(|(_, taken)| taken);
+                Err(fdo::Error::Failed(if taken { NO_ANSWER } else { NO_SCRIPT }.into()))
             }
         }
     }
@@ -100,7 +103,8 @@ impl Hub {
             let mut rx = self.rx.lock().await;
             // recv is None only once every sender is gone, and the hub holds one
             while let Some((id, call)) = rx.recv().await {
-                if lock(&self.pending).contains_key(&id) {
+                if let Some((_, taken)) = lock(&self.pending).get_mut(&id) {
+                    *taken = true;
                     return call;
                 }
             }
@@ -126,7 +130,7 @@ impl Hub {
             Some(e) => Err(e.to_owned()),
             None => Ok(v["ok"].as_str().unwrap_or_default().to_owned()),
         };
-        if let Some(tx) = lock(&self.pending).remove(&id) {
+        if let Some((tx, _)) = lock(&self.pending).remove(&id) {
             // the caller may have given up meanwhile: nothing to tell then
             let _ = tx.send(answer);
         }
@@ -178,10 +182,18 @@ struct Session {
 
 /// The process id of a call's sender.
 async fn sender_pid(hdr: &zbus::message::Header<'_>, conn: &zbus::Connection) -> Option<u32> {
-    let s = hdr.sender()?;
-    let bus = fdo::DBusProxy::new(conn).await.ok()?;
+    // a failure means "not a login" (no restore), so it is logged, never guessed
+    let Some(s) = hdr.sender() else {
+        eprintln!("nero-session: a hello without a sender");
+        return None;
+    };
+    let bus = fdo::DBusProxy::new(conn)
+        .await
+        .map_err(|e| eprintln!("nero-session: cannot reach the bus: {e}"))
+        .ok()?;
     bus.get_connection_unix_process_id(s.to_owned().into())
         .await
+        .map_err(|e| eprintln!("nero-session: cannot get the script's pid: {e}"))
         .ok()
 }
 
@@ -575,6 +587,23 @@ mod tests {
         assert!(asked.await.unwrap().is_err());
         // idle: an empty call after POLL
         assert_eq!(hub.next().await, "{}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_taken_call_without_answer_may_still_happen() {
+        let hub = Arc::new(Hub::new());
+        let err = |r: fdo::Result<String>| match r {
+            Err(fdo::Error::Failed(m)) => m,
+            other => panic!("{other:?}"),
+        };
+        // nobody took it: the script is off
+        assert_eq!(err(hub.ask("list", Value::Null).await), NO_SCRIPT);
+        // taken, then no reply: not "turn the script on"
+        let h = hub.clone();
+        let asked = tokio::spawn(async move { h.ask("place", Value::Null).await });
+        let call: Value = serde_json::from_str(&hub.next().await).unwrap();
+        assert_eq!(call["method"], "place");
+        assert_eq!(err(asked.await.unwrap()), NO_ANSWER);
     }
 
     #[tokio::test(start_paused = true)]
