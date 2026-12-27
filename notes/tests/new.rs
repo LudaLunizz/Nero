@@ -5,6 +5,7 @@ use std::process::Command;
 
 #[test]
 fn new_fails_when_the_note_cannot_open() {
+    // lint-allow(fixed-temp-path): the name ends in the pid and the folder is removed at the end
     let dir = std::env::temp_dir().join(format!("nero-notes-new-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_nero-notes"))
