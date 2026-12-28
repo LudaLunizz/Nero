@@ -10,6 +10,7 @@ import Clutter from "gi://Clutter";
 import Meta from "gi://Meta";
 import Shell from "gi://Shell";
 import St from "gi://St";
+import * as DND from "resource:///org/gnome/shell/ui/dnd.js";
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import * as SwitcherPopup from "resource:///org/gnome/shell/ui/switcherPopup.js";
@@ -67,6 +68,9 @@ const OVERRIDES = [
 
 const superHeld = () => (global.get_pointer()[2] & (Clutter.ModifierType.MOD4_MASK | Clutter.ModifierType.SUPER_MASK)) !== 0;
 
+// An app drag is a browser tab: what Chromium browsers (Brave, Chrome, Edge) offer with one.
+const tabOffered = () => global.display.get_selection().get_mimetypes(Meta.SelectionType.SELECTION_DND).some((t) => t.startsWith("chromium/x-window"));
+
 // A value from another extension's dconf path as a GVariant, or null.
 function readDconf(key) {
   try {
@@ -101,9 +105,15 @@ export default class NeroTiling extends Extension {
     this._hookWindowMenu();
     this._appMenu = hookAppMenu(this);
     this._hookSwitcherWheel();
+    // Dash to Panel opens the overview, or raises an app, as soon as a drag from an app
+    // touches a panel. A browser tab only passes there on its way to the next screen.
+    this._tabGuard = { dragMotion: () => (tabOffered() && !Main.overview.visible ? DND.DragMotionResult.NO_DROP : DND.DragMotionResult.CONTINUE) };
+    DND.addDragMonitor(this._tabGuard);
   }
 
   disable() {
+    DND.removeDragMonitor(this._tabGuard);
+    this._tabGuard = null;
     // someone wrapped ours later: they keep calling through it (ours reads no settings then)
     const proto = SwitcherPopup.SwitcherPopup.prototype;
     if (this._switcherShow && proto.show === this._switcherOurs) proto.show = this._switcherShow;
@@ -379,12 +389,15 @@ export default class NeroTiling extends Extension {
     // the user has the window now: no pull back to the tile it was placed in
     for (const id of w._neroKeepIds ?? []) this._dropTimer(id);
     const name = grabName(op);
+    // a browser tab in the hand: Mutter flags it "unconstrained" (1024), as it does a Super+drag
+    const tab = name === "MOVING" && (op & 1024) !== 0 && !superHeld();
     // with Ctrl, every moved window is held at a top edge, also one Nero does not tile
     if (name === "MOVING" && !(tileable(w) || w.is_fullscreen() || isMax(w)) && w.get_window_type() === Meta.WindowType.NORMAL) {
       this._stopDrag();
       const [x, y] = global.get_pointer();
-      this._drag = { w, start: { x, y }, holdOnly: true };
+      this._drag = { w, tab, start: { x, y }, holdOnly: true };
       this._makeHolds(this._drag);
+      if (tab) this._follow(this._drag);
       this._dragTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => this._dragTick());
       return;
     }
@@ -395,9 +408,30 @@ export default class NeroTiling extends Extension {
     if (name !== "MOVING") return;
     this._stopDrag();
     const [x, y] = global.get_pointer();
-    this._drag = { w, start: { x, y }, startFrame: plain(w.get_frame_rect()), fromMax: isMax(w) || w.is_fullscreen(), spanFrom: -1, target: null, moved: false };
+    this._drag = { w, tab, start: { x, y }, startFrame: plain(w.get_frame_rect()), fromMax: isMax(w) || w.is_fullscreen(), spanFrom: -1, target: null, moved: false };
     this._makeHolds(this._drag);
+    if (tab) this._follow(this._drag);
     this._dragTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => this._dragTick());
+  }
+
+  // A dragged tab stays exactly under the pointer. Mutter holds a window side
+  // back for up to 32 px at every screen edge (no setting turns that off), so a
+  // tab stuck on each edge and then jumped. This runs after Mutter's own move
+  // in the same frame, so only the right place is painted. Shift keeps
+  // Mutter's snapping.
+  _follow(d) {
+    const f = d.w.get_frame_rect(), share = (p, at, size) => Math.min(Math.max((p - at) / size, 0), 1);
+    const sx = share(d.start.x, f.x, f.width), sy = share(d.start.y, f.y, f.height);
+    d.follow = global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+      const [px, py, mods] = global.get_pointer(), r = d.w.get_frame_rect();
+      if (mods & Clutter.ModifierType.SHIFT_MASK || isMax(d.w) || d.w.is_fullscreen()) return GLib.SOURCE_CONTINUE;
+      const x = Math.round(px - sx * r.width), y = Math.round(py - sy * r.height);
+      if (x !== r.x || y !== r.y) d.w.move_frame(/* user_op = */ true, x, y);
+      return GLib.SOURCE_CONTINUE;
+    });
+    // the ends of GNOME's and Dash to Panel's panels stop the pointer at the side of the screen: let it through
+    const walls = [Main.layoutManager, ...(global.dashToPanel?.panels ?? [])].flatMap((p) => [p._leftPanelBarrier, p._rightPanelBarrier]).filter(Boolean);
+    d.walls = walls.map((b) => [b, b.connect("hit", (_b, ev) => b.release(ev))]);
   }
 
   // A drag over the top edge of a screen (going down onto it, or up off it)
@@ -405,12 +439,13 @@ export default class NeroTiling extends Extension {
   // Side edges never stop (user, 15 + 16 Dec). Without Ctrl only the layout
   // bar stops a drag going up (pull back 10 px and push again to go
   // through); beside it the drag leaves freely. With Ctrl the whole top is
-  // shut going up; coming down it stops once (user, 18 + 20 Dec)
+  // shut going up; coming down it stops once (user, 18 + 20 Dec). A dragged
+  // tab passes the layout bar too (user, 28 Dec)
   _makeHolds(d) {
     const mons = [...Array(global.display.get_n_monitors()).keys()].map((i) => plain(global.display.get_monitor_geometry(i)));
     const ws = d.w.get_workspace() ?? global.workspace_manager.get_active_workspace();
     const bar = (mon) => {
-      if (d.holdOnly || !this._on("snap-assistant")) return null;
+      if (d.tab || d.holdOnly || !this._on("snap-assistant")) return null;
       const { sa } = this._monInfo(d, ws, mon);
       return sa.minis.length ? sa.panel : null;
     };
@@ -506,8 +541,10 @@ export default class NeroTiling extends Extension {
         this._overlay.show([], d.target);
         return GLib.SOURCE_CONTINUE;
       }
-      // a plain drag snaps only at a screen edge, and shows just the target
-      d.target = this._on("screen-edges") ? edgeTarget(tiles, g, wa, p) : null;
+      // a plain drag snaps only at a screen edge, and shows just the target;
+      // a tab crosses to the next screen without a flash of the tile at that edge
+      const crossing = d.tab && [[-2, 0], [2, 0], [0, -2], [0, 2]].some(([dx, dy]) => ![-1, mon].includes(monitorAt({ x: p.x + dx, y: p.y + dy })));
+      d.target = !crossing && this._on("screen-edges") ? edgeTarget(tiles, g, wa, p) : null;
       if (d.target) this._overlay.show([], d.target);
       else this._overlay.hideTarget();
       return GLib.SOURCE_CONTINUE;
@@ -673,6 +710,8 @@ export default class NeroTiling extends Extension {
 
   _stopDrag() {
     for (const h of this._drag?.holds ?? []) h.barrier?.destroy();
+    if (this._drag?.follow) global.compositor.get_laters().remove(this._drag.follow);
+    for (const [b, id] of this._drag?.walls ?? []) b.disconnect(id);
     if (this._dragTimer) GLib.Source.remove(this._dragTimer);
     this._dragTimer = 0;
     this._drag = null;

@@ -457,6 +457,9 @@ export default class NeroWorkspaces extends Extension {
     // overview was used): the core shows that workspace on the window's own
     // monitor and goes back to the visible workspace.
     _onActiveChanged() {
+        // Mutter crashes when a window is dragged over a workspace that never made its list of
+        // screen edges, as our parked ones; asking for a work area makes the list.
+        global.workspace_manager.get_active_workspace().get_work_area_for_monitor(0);
         if (this._snapping)
             return;
         this._snapping = true;

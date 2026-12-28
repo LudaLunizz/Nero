@@ -180,6 +180,7 @@ export default class NeroLayout extends Extension {
         this._wait = null; // a Registry while waiting for nero-workspaces
         this._watched = new WeakSet(); // windows with an 'unmanaging' handler (_watchGone)
         this._unplaced = new Set(); // windows opened in this restore that found no place
+        this._held = new WeakSet(); // windows the user dragged during this restore
         this._login = false; // the login restore still has to start
         this._timers = null; // when the running restore starts the missing apps and ends (monotonic, us)
         // GNOME Shell does not call disable() when enable() throws: undo it here,
@@ -409,9 +410,13 @@ export default class NeroLayout extends Extension {
         const now = GLib.get_monotonic_time();
         this._timers = {run, launch: now + launchMs * 1000, end: now + endMs * 1000};
         this._unplaced.clear();
+        this._held = new WeakSet();
         for (const w of global.display.sort_windows_by_stacking(global.display.list_all_windows()))
             this._claim(w);
         const hooks = this._restoreReg = new Registry();
+        // The user decides where a window in the hand goes. A browser tab torn off is
+        // such a new window: it was pulled to a saved spot in the middle of the drag.
+        hooks.connect(global.display, 'grab-op-begin', (_d, w) => w && this._held.add(w));
         hooks.connect(global.display, 'window-created', (_d, w) => {
             const actor = w.get_compositor_private();
             if (!actor)
@@ -463,7 +468,7 @@ export default class NeroLayout extends Extension {
     }
 
     _claim(w) {
-        if (!this._model)
+        if (!this._model || this._held.has(w))
             return;
         let out;
         try {
@@ -490,6 +495,8 @@ export default class NeroLayout extends Extension {
         const run = out.run;
         this._watchGone(w);
         this._later(1200, () => {
+            if (this._held.has(w))
+                return;
             this._place(w, run);
             this._restack(id);
         });
