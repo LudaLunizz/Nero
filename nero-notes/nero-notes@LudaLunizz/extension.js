@@ -269,7 +269,9 @@ export default class NeroNotesExtension extends Extension {
         this._showEye();
         // the timer also places the eye: Dash to Panel may load later or rebuild its panels
         this._poll = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, POLL_SECONDS, () => {
-            this._eye?.refresh();
+            // starting a program holds the shell for 10-20 ms: not while a window or a tab is dragged
+            if (!global.display.is_grabbed())
+                this._eye?.refresh();
             this._place();
             return GLib.SOURCE_CONTINUE;
         });

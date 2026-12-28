@@ -100,7 +100,9 @@ thought it already did:
   drop it there; pull back and push again to go through, beside the bar it goes
   straight on. Hold Ctrl and the whole top is shut: the window stays on the top
   row, where dropping it fills the screen (coming down onto a screen it stops
-  once). Side edges never stop a drag. A maximized window dragged by its title bar gets all of this
+  once). Side edges never stop a drag. A browser tab (tested with Brave) crosses
+  every edge without stopping, the layout bar and the panels too; only Ctrl still
+  shuts the top for it. A maximized window dragged by its title bar gets all of this
   too, also on another screen. The layout pictures are the same size on every
   screen, upright or turned.
 - **Fluid drag preview** — a rounded shape that morphs to the largest open space
@@ -133,7 +135,8 @@ layouts from Tiling Shell's settings, if you had those. Don't run both at once.
 
 Remembers where every window is. Puts them back after login — same monitor, same
 spot, same workspace, same stacking order. If an app isn't running yet, it starts
-it for you after 15 seconds.
+it for you after 15 seconds. A window you drag in the meantime stays where
+you put it.
 
 Shut down at 2 AM with 14 windows across 3 monitors? Log back in and they're all
 exactly where you left them. That's it. That's the feature.
