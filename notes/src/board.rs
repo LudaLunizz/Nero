@@ -2861,6 +2861,9 @@ impl BoardApp {
                         }
                         None => new_sel = Some(None),
                     }
+                } else if t.hovered() && ui.input(|i| i.pointer.primary_pressed()) {
+                    // a new press: the same text selected again goes on the clipboard again
+                    new_sel = Some(None);
                 }
                 t.context_menu(|ui| text_menu(ui, tid, text, &mut copy, &mut paste));
             }
