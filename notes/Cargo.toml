@@ -57,3 +57,8 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [lints.clippy]
 undocumented_unsafe_blocks = "warn"
+
+# arboard 3.7.0 with one fix in src/platform/linux/x11.rs (look for "Nero patch"):
+# it listed the UTF-8 mime targets but refused them, so pasting into Wayland apps failed
+[patch.crates-io]
+arboard = { path = "vendor/arboard" }
