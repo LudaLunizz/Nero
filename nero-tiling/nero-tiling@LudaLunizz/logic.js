@@ -125,6 +125,22 @@ export function holdEdges(monitors) {
   return out;
 }
 
+// The edges screen i shares with other screens, each with the way back into
+// i ("+x" = rightwards...). A focused game gets a wall on each, so the
+// pointer stops at its screen border and edge-scrolling works (user, 31 Dec).
+export function screenWalls(monitors, i) {
+  const m = monitors[i], r = m.x + m.width, b = m.y + m.height, out = [];
+  monitors.forEach((o, j) => {
+    if (j === i) return;
+    const y1 = Math.max(m.y, o.y), y2 = Math.min(b, o.y + o.height), x1 = Math.max(m.x, o.x), x2 = Math.min(r, o.x + o.width);
+    if (y2 > y1 && o.x + o.width === m.x) out.push({ x1: m.x, y1, x2: m.x, y2, back: "+x" });
+    if (y2 > y1 && o.x === r) out.push({ x1: r, y1, x2: r, y2, back: "-x" });
+    if (x2 > x1 && o.y + o.height === m.y) out.push({ x1, y1: m.y, x2, y2: m.y, back: "+y" });
+    if (x2 > x1 && o.y === b) out.push({ x1, y1: b, x2, y2: b, back: "-y" });
+  });
+  return out;
+}
+
 // Where hold h blocks now, [x1, x2] or null (user, 20 Dec): with Ctrl the
 // whole shared edge, both ways; without Ctrl only the layout bar (bar = the
 // lower screen's snap assistant panel, or null) and only going up, so a drag
