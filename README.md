@@ -123,6 +123,10 @@ thought it already did:
 - **Keys and menus** — Super + arrows moves to the next tile (past the last one,
   the next screen); Super + R puts a screen's windows back into its layout. The
   taskbar right-click menu moves an app to another screen, or keeps it there.
+- **Games keep the pointer** — while a game started by Steam has focus, the
+  borders its screen shares with other screens stop the pointer, so scrolling
+  the map at the screen edge works. Alt-Tab out, or open the Overview, and the
+  screens are seamless again. This one has no switch.
 
 Every feature has a switch in its settings window (tray icon gear), plus a Help
 page with every mouse and keyboard action. On first start it imports your

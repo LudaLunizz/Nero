@@ -15,13 +15,27 @@ import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import * as SwitcherPopup from "resource:///org/gnome/shell/ui/switcherPopup.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
-import { layoutFor, tileRects, placeNew, tileAt, dropTarget, restoreRect, edgeTarget, assistantLayout, miniAt, holdEdges, holdSpan, holdStep, grabSides, linkedStep, tileOf, nextTile, enteringTile, withFull, retileAssign, onScreen, fillRect } from "./logic.js";
+import { layoutFor, tileRects, placeNew, tileAt, dropTarget, restoreRect, edgeTarget, assistantLayout, miniAt, holdEdges, screenWalls, holdSpan, holdStep, grabSides, linkedStep, tileOf, nextTile, enteringTile, withFull, retileAssign, onScreen, fillRect } from "./logic.js";
 import { hookAppMenu, monitorForConnector, connectorOf } from "./appmenu.js";
 import { Overlay } from "./overlay.js";
 import { Indicator } from "./indicator.js";
 import { Editor } from "./editor.js";
 import { Picker } from "./picker.js";
 import { call } from "./nero.js";
+
+// A game started by Steam: Proton windows are steam_app_<id>, native games carry SteamAppId/SteamGameId
+// (the Steam client itself has neither)
+const games = new WeakMap();
+const isGame = (w) => {
+  if (!games.has(w)) {
+    let env = "";
+    try {
+      env = new TextDecoder().decode(GLib.file_get_contents(`/proc/${w.get_pid()}/environ`)[1]);
+    } catch {}
+    games.set(w, (w.get_wm_class() ?? "").startsWith("steam_app_") || /(^|\0)Steam(App|Game)Id=[1-9]/.test(env));
+  }
+  return games.get(w);
+};
 
 const plain = (r) => ({ x: r.x, y: r.y, width: r.width, height: r.height });
 const isMax = (w) => (w.get_maximized ? w.get_maximized() !== 0 : w.maximizedHorizontally || w.maximizedVertically);
@@ -91,7 +105,13 @@ export default class NeroTiling extends Extension {
       [d, d.connect("window-created", (_d, w) => this._onCreated(w))],
       [d, d.connect("grab-op-begin", (_d, w, op) => this._onGrabBegin(w, op))],
       [d, d.connect("grab-op-end", (_d, w) => this._onGrabEnd(w))],
+      [d, d.connect("notify::focus-window", () => this._gameWalls())],
+      [d, d.connect("window-entered-monitor", () => this._gameWalls())],
+      [Main.layoutManager, Main.layoutManager.connect("monitors-changed", () => this._gameWalls())],
+      [Main.overview, Main.overview.connect("showing", () => this._gameWalls())],
+      [Main.overview, Main.overview.connect("hidden", () => this._gameWalls())],
     ];
+    this._gameWalls();
     this._overlay = new Overlay();
     this._timers = new Set();
     this._override();
@@ -136,6 +156,8 @@ export default class NeroTiling extends Extension {
     Main.wm.removeKeybinding("retile-monitor");
     this._restoreOverrides();
     for (const [obj, id] of this._sigs ?? []) obj.disconnect(id);
+    this._walls?.forEach((b) => b.destroy());
+    this._walls = null;
     for (const [obj, ...ids] of this._pending ?? []) for (const id of ids) obj.disconnect(id);
     this._sigs = this._pending = null;
     this._settings = null;
@@ -452,6 +474,24 @@ export default class NeroTiling extends Extension {
     d.ctrl = (global.get_pointer()[2] & Clutter.ModifierType.CONTROL_MASK) !== 0;
     d.holds = holdEdges(mons).map((e) => ({ ...e, dir: d.start.y < e.y ? "down" : "up", held: false, barrier: null, span: null, key: "", bar: bar(e.mon) }));
     d.holds.forEach((h) => this._arm(h, d.ctrl));
+  }
+
+  // While a Steam game has focus its screen's borders with other screens are
+  // walls, so edge-scrolling works; everything else stays seamless
+  _gameWalls() {
+    this._walls?.forEach((b) => b.destroy());
+    this._walls = [];
+    const w = global.display.focus_window;
+    if (!w || w.get_monitor() < 0 || Main.overview.visible || !isGame(w)) return;
+    const B = Meta.BarrierDirection, back = { "+x": B.POSITIVE_X, "-x": B.NEGATIVE_X, "+y": B.POSITIVE_Y, "-y": B.NEGATIVE_Y };
+    const mons = [...Array(global.display.get_n_monitors()).keys()].map((i) => plain(global.display.get_monitor_geometry(i)));
+    for (const e of screenWalls(mons, w.get_monitor())) {
+      try {
+        this._walls.push(new Meta.Barrier({ backend: global.backend, x1: e.x1, y1: e.y1, x2: e.x2, y2: e.y2, directions: back[e.back] }));
+      } catch (err) {
+        console.error(`nero-tiling: no game wall: ${err}`);
+      }
+    }
   }
 
   // (Re)makes h's barrier for its dir and span; a no-op when neither changed,

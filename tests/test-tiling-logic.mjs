@@ -85,6 +85,12 @@ const MONS = [R(1536, 2560, 1024, 600), R(0, 1120, 2560, 1440), R(640, 40, 1920,
 eq("hold edges: HDMI-2/DP-1 and DP-1/HDMI-1 (shared width only); DP-3 is a side, none",
   holdEdges(MONS), [{ mon: 0, y: 2560, x1: 1536, x2: 2560 }, { mon: 1, y: 1120, x1: 640, x2: 2560 }]);
 eq("hold edges: side by side only = none", holdEdges([R(0, 0, 100, 100), R(100, 0, 100, 100)]), []);
+import { screenWalls } from "../nero-tiling/nero-tiling@LudaLunizz/logic.js";
+eq("game walls on DP-1: HDMI-2 below, HDMI-1 above, DP-3 right (shared part only)", screenWalls(MONS, 1), [
+  { x1: 1536, y1: 2560, x2: 2560, y2: 2560, back: "-y" }, { x1: 640, y1: 1120, x2: 2560, y2: 1120, back: "+y" }, { x1: 2560, y1: 1120, x2: 2560, y2: 1440, back: "-x" }]);
+eq("game walls on DP-3: its left side where DP-1 and HDMI-1 are", screenWalls(MONS, 3), [{ x1: 2560, y1: 1120, x2: 2560, y2: 1440, back: "+x" }, { x1: 2560, y1: 40, x2: 2560, y2: 1120, back: "+x" }]);
+eq("game walls: one screen = none", screenWalls([R(0, 0, 100, 100)], 0), []);
+eq("game walls: corner touch only = none", screenWalls([R(0, 0, 100, 100), R(100, 100, 100, 100)], 0), []);
 const walk = (h, ys, x = 700) => ys.map((y) => holdStep(h, { x, y }));
 const HE = () => ({ y: 1120, x1: 640, x2: 2560, dir: "up", held: false, span: [640, 2560] });
 // up from DP-1: held on its top row, pull back 10 px, push through, then held again coming down
