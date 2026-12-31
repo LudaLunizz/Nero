@@ -1,6 +1,6 @@
 [package]
 name = "nero-mcp"
-version = "0.2.47"
+version = "0.2.48"
 edition = "2024"
 license = "MIT"
 description = "MCP server (stdio) for Nero's window API: lets an AI client list, place, focus, maximize, unmaximize and minimize windows (close only with --allow-close) on GNOME (nero-layout) or KDE Plasma (nero-session)"
