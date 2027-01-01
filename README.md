@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#whats-new-in-0248"><b>What's new</b></a> ·
+  <a href="#whats-new-in-0249"><b>What's new</b></a> ·
   <a href="#whats-in-the-box"><b>What's in the box</b></a> ·
   <a href="#the-rust-thing"><b>The Rust thing</b></a> ·
   <a href="#get-started"><b>Get started</b></a> ·
@@ -39,22 +39,18 @@ inside the shell with zero latency. MIT licensed.
 
 ---
 
-## What's new in 0.2.48
+## What's new in 0.2.49
 
-**Browser tabs drag across every screen** (#239, PR #240) **and board copy fixes**
-(#241, PR #242).
+**Games keep the pointer at the screen edge** (#244, PR #245) **and dependency
+security updates.**
 
-- Tiling: a tab dragged out of a browser stays under the pointer over every
-  screen and panel edge. Only Ctrl still shuts the top edge. An ordinary window
-  drag snaps at the edges as before.
-- Workspaces: a parked workspace gets its screen edges when it becomes active
-  (Mutter could crash with a tab in the hand).
-- Layout: a window you drag during a restore stays where you put it.
-- Board: selecting the same text again copies it again, and copied text now
-  pastes into Wayland apps such as Brave.
-- kde/session, mcp and notes: zbus 6.9.0 (RUSTSEC-2026-0724).
+- Tiling: while a Steam game has focus, the borders of its screen stop the
+  pointer, so edge scrolling works (for example in Age of Empires). Without a
+  game, or in the Overview, the pointer moves freely between screens as before.
+- kde/session, mcp and notes: zbus 6.12.0 (RUSTSEC-2026-0740, RUSTSEC-2026-0752);
+  notes: zbus 5.19.3 and zgvariant 2.1.0 (RUSTSEC-2026-0751).
 
-[Release notes 0.2.48](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.48) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
+[Release notes 0.2.49](https://github.com/LudaLunizz/Nero/releases/tag/v0.2.49) · [Older releases](https://github.com/LudaLunizz/Nero/releases)
 
 ---
 
@@ -326,7 +322,7 @@ The goal: every decision in Rust, JS only as the GNOME glue.
 (check it against `SHA256SUMS.txt`) and install it as a whole:
 
 ```sh
-gnome-extensions install --force nero-layout@LudaLunizz.v0.2.48.shell-extension.zip
+gnome-extensions install --force nero-layout@LudaLunizz.v0.2.49.shell-extension.zip
 # log out, log back in, then:
 gnome-extensions enable nero-layout@LudaLunizz
 ```
